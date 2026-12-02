@@ -50,6 +50,19 @@ triggers:
   # OWNERS reviewer's approval, which lgtm's review_acts_as_lgtm turns into
   # one run of every presubmit.
   only_org_members: true
+  # The merge-queue App (App ID 5349208) is held only by
+  # .github/workflows/auto-enqueue.yml on main (which checks out
+  # default_branch even on pull_request_target). For optional on-demand smoke
+  # triggering (scripts/smoke_trigger.py, gke-labs/kube-agents#7776; wiring in
+  # gke-labs/kube-agents#7813, default SMOKE_TRIGGER_MODE=off), it mints a
+  # narrow permission-pull-requests: write token to post
+  # `/test pull-kube-agents-smoke-test` (approval mode: approved unheld PRs
+  # with zero unresolved threads, plus optional eager/sample rules on unheld
+  # trusted PRs; push mode: non-draft trusted PRs; external approved PRs
+  # lacking ok-to-test wait unless SMOKE_TRIGGER_ALLOW_EXTERNAL=true).
+  # only_org_members: true still governs human accounts and collaborators.
+  trusted_apps:
+    - kube-agents-merge-queue
 
 config_updater:
   maps:
