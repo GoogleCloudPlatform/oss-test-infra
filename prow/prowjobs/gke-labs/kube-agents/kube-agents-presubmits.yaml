@@ -2361,3 +2361,140 @@ presubmits:
       - name: ledger-app-key-5
         secret:
           secretName: kube-agents-evals-ledger-app-key-5
+
+  - name: pull-kube-agents-install-smoke
+    # Zero-token install smoke check backed by the in-cluster scripted
+    # OpenAI-compatible model (gke-labs/kube-agents#7691). Exercises image
+    # build, Helm deploy, operator reconciliation, NetworkPolicy egress,
+    # `/inject` dispatch, and kanban worker admission/completion without
+    # mounting any LLM API key, GitHub PAT, or ledger App key.
+    #
+    # On demand only:
+    #   /test pull-kube-agents-install-smoke
+    # No always_run, no run_if_changed and no skip_if_only_changed, so nothing
+    # starts it except an explicit `/test` comment (`/test all` skips it and
+    # `/retest` re-runs only failed jobs). Optional, so it never blocks a merge
+    # and never writes to the eval evidence store or affects
+    # `pull-kube-agents-smoke-test` readers.
+    #
+    # Pool cost: one kube-agents-evals-project lease for ~15-20 minutes per
+    # run (image build + deploy + scripted card dispatch + teardown), capped at
+    # max_concurrency 1 to match the other optional sibling presubmits.
+    max_concurrency: 1
+    cluster: build-kube-agents
+    always_run: false
+    skip_report: false
+    optional: true
+    decorate: true
+    decoration_config:
+      # A clean image build + deploy + teardown takes ~17-20m on this pool; 60m
+      # fits normal runs with margin for slow rollouts while capping wedged runs.
+      timeout: 60m
+      grace_period: 5m
+      gcs_configuration:
+        bucket: kube-agents-evals-presubmit-logs
+    spec:
+      serviceAccountName: prowjob-default-sa
+      containers:
+      - image: gcr.io/k8s-staging-test-infra/kubekins-e2e:latest-1.32
+        command:
+        - /bin/bash
+        - -c
+        - |
+          set -euo pipefail
+          if [ ! -f ./hack/ci-install-smoke.sh ] || [ ! -f ./hack/scripted-model/server.py ]; then
+            echo "ERROR: hack/ci-install-smoke.sh or hack/scripted-model/server.py not found; rebase past gke-labs/kube-agents#7691" >&2
+            exit 1
+          fi
+          # procps for pkill: cleanup() uses it to reap the heartbeat's
+          # boskosctl child, and its `|| true` would swallow a missing binary.
+          apt-get update && apt-get install -y --no-install-recommends gettext-base jq procps
+          command -v gke-gcloud-auth-plugin >/dev/null
+          command -v python3 >/dev/null
+
+          export NAMESPACE="kubeagents-system"
+          export MODEL_PROVIDER="openai_compatible"
+          export MODEL_DEFAULT_NAME="scripted-smoke"
+          export SCRIPTED_MODEL_NAME="${MODEL_DEFAULT_NAME}"
+          export AGENT_MODEL_OVERRIDE="${MODEL_DEFAULT_NAME}"
+          export EVAL_OPENAI_COMPATIBLE_API_BASE="http://scripted-model.${NAMESPACE}.svc.cluster.local:8080/v1"
+          export EVAL_OPENAI_COMPATIBLE_TARGET_PORT="8080"
+
+          # ─── Ensure boskosctl is available (pinned version) ─────────────────────────
+          BOSKOSCTL_VERSION="v0.0.0-20260730151943-11fb0c84248b"
+          if ! command -v boskosctl >/dev/null; then
+            if gsutil -q cp "gs://kube-agents-prow/tools/boskosctl-${BOSKOSCTL_VERSION}" /usr/local/bin/boskosctl; then
+              chmod +x /usr/local/bin/boskosctl
+              echo "✓ boskosctl ${BOSKOSCTL_VERSION} restored from GCS"
+            else
+              echo "boskosctl ${BOSKOSCTL_VERSION} not in GCS; falling back to the module proxy"
+              for attempt in 1 2 3; do
+                if GOBIN=/usr/local/bin go install "sigs.k8s.io/boskos/cmd/boskosctl@${BOSKOSCTL_VERSION}"; then
+                  break
+                fi
+                if [ "${attempt}" -eq 3 ]; then
+                  echo "ERROR: go install boskosctl failed 3 times; proxy.golang.org is the usual cause"
+                  exit 1
+                fi
+                echo "go install attempt ${attempt} failed; retrying in $((attempt * 15))s"
+                sleep "$((attempt * 15))"
+              done
+            fi
+          fi
+
+          # ─── Boskos Lease, Heartbeat & Cleanup Handler ──────────────────────────────
+          BOSKOS_SERVER="http://boskos.boskos.svc.cluster.local"
+          BOSKOS_RESOURCE_TYPE="kube-agents-evals-project"
+          BOSKOS_OWNER="${JOB_NAME}-${BUILD_ID}"
+          BOSKOSCTL=(boskosctl --server-url="${BOSKOS_SERVER}" --owner-name="${BOSKOS_OWNER}")
+
+          echo "=== [$(date -u +'%Y-%m-%dT%H:%M:%SZ')] Leasing GCP Project from Boskos ==="
+          RESOURCE="$("${BOSKOSCTL[@]}" acquire --type="${BOSKOS_RESOURCE_TYPE}" \
+            --state=free --target-state=busy --timeout=10m)"
+          LEASED_PROJECT="$(echo "${RESOURCE}" | jq -r .name)"
+          if [ -z "${LEASED_PROJECT}" ] || [ "${LEASED_PROJECT}" = "null" ]; then
+            echo "ERROR: could not parse leased project from: ${RESOURCE}"
+            exit 1
+          fi
+          export PROJECT_ID="${LEASED_PROJECT}"
+          echo "✓ Successfully leased project: ${PROJECT_ID}"
+
+          TEARDOWN_DIR="$(mktemp -d)"
+          TEARDOWN_SENTINEL="${TEARDOWN_DIR}/teardown-begun"
+
+          cleanup() {
+            local rc=$?
+            trap - EXIT INT TERM
+            touch "${TEARDOWN_SENTINEL}"
+            pkill -P "${HEARTBEAT_PID:-0}" 2>/dev/null || true
+            kill "${HEARTBEAT_PID:-}" 2>/dev/null || true
+            kill "${STEP_PID:-}" 2>/dev/null || true
+            echo "=== [$(date -u +'%Y-%m-%dT%H:%M:%SZ')] Running CI Teardown ==="
+            ./hack/ci-teardown.sh || true
+            if [ -n "${LEASED_PROJECT:-}" ] && [ "${LEASED_PROJECT}" != "null" ]; then
+              echo "=== [$(date -u +'%Y-%m-%dT%H:%M:%SZ')] Releasing Boskos Project: ${LEASED_PROJECT} ==="
+              "${BOSKOSCTL[@]}" release --name="${LEASED_PROJECT}" --target-state=free || true
+            fi
+            exit $rc
+          }
+          trap cleanup EXIT INT TERM
+
+          # --timeout outlives the 60m job timeout by 20m, matching the sibling
+          # presubmits, and any premature exit aborts the run before the reaper
+          # hands the project to another job.
+          ( "${BOSKOSCTL[@]}" heartbeat --resource "${RESOURCE}" --period=30s --retries=8 --timeout=80m || true
+            [ -e "${TEARDOWN_SENTINEL}" ] || kill -TERM $$ ) &
+          HEARTBEAT_PID=$!
+
+          run_step() { "$@" & STEP_PID=$!; wait "${STEP_PID}"; }
+
+          # Clean up any leftover state if a previous job was hard-killed.
+          run_step ./hack/ci-teardown.sh || true
+          run_step ./hack/ci-connection-test.sh
+          run_step bash ./hack/ci-install-smoke.sh deploy-model
+          run_step ./hack/ci-deploy.sh
+          run_step bash ./hack/ci-install-smoke.sh verify
+        resources:
+          requests:
+            memory: "1Gi"
+            cpu: "500m"
