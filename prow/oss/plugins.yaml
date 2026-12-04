@@ -32,11 +32,12 @@ triggers:
   - GoogleCloudPlatform/guest-configs
   - GoogleCloudPlatform/galog
   - GoogleCloudPlatform/google-guest-agent
+  - GoogleCloudPlatform/guest-agent
+  - GoogleCloudPlatform/guest-diskexpand
   trusted_apps:
     - copybara-service
     - dependabot
 - repos:
-  - GoogleCloudPlatform/guest-agent
   - GoogleCloudPlatform/guest-logging-go
   - GoogleCloudPlatform/guest-test-infra
   trusted_apps:
@@ -219,12 +220,7 @@ plugins:
     - size
   GoogleCloudPlatform/compute-image-windows:
     plugins:
-    - approve
-    - blunderbuss
-    - lgtm
-    - owners-label
     - size
-    - verify-owners
   GoogleCloudPlatform/elcarro-oracle-operator:
     plugins:
     - approve
@@ -247,12 +243,7 @@ plugins:
     - size
   GoogleCloudPlatform/guest-agent:
     plugins:
-    - approve
-    - blunderbuss
-    - lgtm
-    - owners-label
     - size
-    - verify-owners
   GoogleCloudPlatform/guest-configs:
     plugins:
     - approve
@@ -263,12 +254,7 @@ plugins:
     - verify-owners
   GoogleCloudPlatform/guest-diskexpand:
     plugins:
-    - approve
-    - blunderbuss
-    - lgtm
-    - owners-label
     - size
-    - verify-owners
   GoogleCloudPlatform/guest-logging-go:
     plugins:
     - approve
