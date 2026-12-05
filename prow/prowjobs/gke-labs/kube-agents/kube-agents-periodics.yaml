@@ -6580,9 +6580,12 @@ periodics:
   # cases as eight parts (EVAL_NIGHTLY_PART); this is part main-a, and the
   # other seven ci-kube-agents-eval-model-rotation-lane1-* jobs run the other parts on the same
   # night's setup. The calendar is one key of a Secret read by no other
-  # job, so this block names no model; the scripts it runs print the
-  # night's model in the build log. Another lane is another set of eight
-  # blocks with its own lane number and its own lines in the calendar.
+  # job, so this block names no model. The scripts it runs print the
+  # night's model, and Deck serves the log of a job's pod to anyone. So
+  # the script sends only its first line to the pod's log, and every
+  # later line to job-log.txt in the run's artifacts. Another lane is
+  # another set of eight blocks with its own lane number and its own
+  # lines in the calendar.
   #
   # What it grades: main as the main nightly took it that night. The main
   # nightly's parts start at 00:00 UTC and each checks out main's head; this
@@ -6594,8 +6597,9 @@ periodics:
   # artifacts/night-under-test.json.
   #
   # Its record: the result files of each build, under this job's name in the
-  # log bucket. It does not read the evidence store (EVAL_BASELINE_STORE is
-  # not set), and it appends nothing to it: every setup names a reasoning
+  # log bucket, and the job's own log in artifacts/job-log.txt there. It
+  # does not read the evidence store (EVAL_BASELINE_STORE is not set), and
+  # it appends nothing to it: every setup names a reasoning
   # effort, hack/ci-eval-pr.sh turns the write off for a run with one, and
   # this job's identity can only read the store. No dashboard target is
   # set, so it publishes no dashboard either, and shadow replay and replay
@@ -6657,6 +6661,52 @@ periodics:
       - -c
       - |
         set -euo pipefail
+        # ─── The job's log: to the run's artifacts ──────────────────────────
+        # Deck serves the log of this job's pod to anyone, while the job runs
+        # and until its pod is removed, and the scripts this job runs print
+        # the night's model. So the script sends the pod's log the one line
+        # below, and every later line to job-log.txt in the run's artifacts,
+        # in the log bucket. While the job runs, the log is that file in the
+        # pod. The output stays a pipe, as Prow's entrypoint gives it, and a
+        # reader appends what it gets to the file. About the reader:
+        # - It keeps the pod's log as its error stream. The entrypoint
+        #   waits for every process that holds that stream before it takes
+        #   the job as ended (Wait in sigs.k8s.io/prow
+        #   pkg/entrypoint/run.go), so the file is whole by then. After a
+        #   timeout or an abort that wait ends with the grace period.
+        # - It ignores HUP, INT and TERM, so a signal that reaches it too
+        #   does not cut off the lines of the cleanup that the signal
+        #   starts. It has a shell of its own for that: what a trap inside
+        #   the process substitution gives its program for INT differs
+        #   between bash versions (5.2.15 and 5.3 by their source, 3.2.57
+        #   and 5.3.20 as run).
+        # - At its end it adds to the file what the file lacks. When the
+        #   pod is deleted, Prow's sidecar puts a copy in the place of
+        #   each artifact file at once (handleFile in
+        #   pkg/sidecar/censor.go), and the reader's later lines go to the
+        #   file that was there before. The reader holds that file open.
+        #   When the file that has the name at the end is shorter, the
+        #   reader appends the bytes that it lacks, and no more. That
+        #   step comes when no process holds the script's output any
+        #   more. If the deleted pod ends first, the upload ends where
+        #   the pod was deleted, as build-log.txt does with no reader.
+        # - The script depends on it. If the reader ends early, the
+        #   script's next write ends the script, with no teardown and no
+        #   return of the lease.
+        echo "The log of this run is job-log.txt in the run's artifacts, in the log bucket."
+        readonly JOB_LOG_DIR="${ARTIFACTS:-/logs/artifacts}"
+        readonly JOB_LOG="${JOB_LOG_DIR}/job-log.txt"
+        mkdir -p "${JOB_LOG_DIR}"
+        : >> "${JOB_LOG}"
+        readonly JOB_LOG_READER='
+          trap "" HUP INT TERM
+          exec 3< "$1" 4< "$1"
+          cat >> "$1"
+          if own="$(wc -c <&4)" && size="$(wc -c < "$1")" && ((size < own)); then
+            tail -c "+$((size + 1))" <&3 | head -c "$((own - size))" >> "$1"
+          fi
+        '
+        exec > >(exec "${BASH}" -c "${JOB_LOG_READER}" _ "${JOB_LOG}") 2>&1
         # ─── The agent model: the setup of the night ────────────────────────
         # rotation.roster in the Secret kube-agents-eval-rotation (mounted at
         # /etc/eval-rotation; no other job mounts it; namespace test-pods on
@@ -7045,9 +7095,12 @@ periodics:
   # cases as eight parts (EVAL_NIGHTLY_PART); this is part main-b, and the
   # other seven ci-kube-agents-eval-model-rotation-lane1-* jobs run the other parts on the same
   # night's setup. The calendar is one key of a Secret read by no other
-  # job, so this block names no model; the scripts it runs print the
-  # night's model in the build log. Another lane is another set of eight
-  # blocks with its own lane number and its own lines in the calendar.
+  # job, so this block names no model. The scripts it runs print the
+  # night's model, and Deck serves the log of a job's pod to anyone. So
+  # the script sends only its first line to the pod's log, and every
+  # later line to job-log.txt in the run's artifacts. Another lane is
+  # another set of eight blocks with its own lane number and its own
+  # lines in the calendar.
   #
   # What it grades: main as the main nightly took it that night. The main
   # nightly's parts start at 00:00 UTC and each checks out main's head; this
@@ -7059,8 +7112,9 @@ periodics:
   # artifacts/night-under-test.json.
   #
   # Its record: the result files of each build, under this job's name in the
-  # log bucket. It does not read the evidence store (EVAL_BASELINE_STORE is
-  # not set), and it appends nothing to it: every setup names a reasoning
+  # log bucket, and the job's own log in artifacts/job-log.txt there. It
+  # does not read the evidence store (EVAL_BASELINE_STORE is not set), and
+  # it appends nothing to it: every setup names a reasoning
   # effort, hack/ci-eval-pr.sh turns the write off for a run with one, and
   # this job's identity can only read the store. No dashboard target is
   # set, so it publishes no dashboard either, and shadow replay and replay
@@ -7122,6 +7176,52 @@ periodics:
       - -c
       - |
         set -euo pipefail
+        # ─── The job's log: to the run's artifacts ──────────────────────────
+        # Deck serves the log of this job's pod to anyone, while the job runs
+        # and until its pod is removed, and the scripts this job runs print
+        # the night's model. So the script sends the pod's log the one line
+        # below, and every later line to job-log.txt in the run's artifacts,
+        # in the log bucket. While the job runs, the log is that file in the
+        # pod. The output stays a pipe, as Prow's entrypoint gives it, and a
+        # reader appends what it gets to the file. About the reader:
+        # - It keeps the pod's log as its error stream. The entrypoint
+        #   waits for every process that holds that stream before it takes
+        #   the job as ended (Wait in sigs.k8s.io/prow
+        #   pkg/entrypoint/run.go), so the file is whole by then. After a
+        #   timeout or an abort that wait ends with the grace period.
+        # - It ignores HUP, INT and TERM, so a signal that reaches it too
+        #   does not cut off the lines of the cleanup that the signal
+        #   starts. It has a shell of its own for that: what a trap inside
+        #   the process substitution gives its program for INT differs
+        #   between bash versions (5.2.15 and 5.3 by their source, 3.2.57
+        #   and 5.3.20 as run).
+        # - At its end it adds to the file what the file lacks. When the
+        #   pod is deleted, Prow's sidecar puts a copy in the place of
+        #   each artifact file at once (handleFile in
+        #   pkg/sidecar/censor.go), and the reader's later lines go to the
+        #   file that was there before. The reader holds that file open.
+        #   When the file that has the name at the end is shorter, the
+        #   reader appends the bytes that it lacks, and no more. That
+        #   step comes when no process holds the script's output any
+        #   more. If the deleted pod ends first, the upload ends where
+        #   the pod was deleted, as build-log.txt does with no reader.
+        # - The script depends on it. If the reader ends early, the
+        #   script's next write ends the script, with no teardown and no
+        #   return of the lease.
+        echo "The log of this run is job-log.txt in the run's artifacts, in the log bucket."
+        readonly JOB_LOG_DIR="${ARTIFACTS:-/logs/artifacts}"
+        readonly JOB_LOG="${JOB_LOG_DIR}/job-log.txt"
+        mkdir -p "${JOB_LOG_DIR}"
+        : >> "${JOB_LOG}"
+        readonly JOB_LOG_READER='
+          trap "" HUP INT TERM
+          exec 3< "$1" 4< "$1"
+          cat >> "$1"
+          if own="$(wc -c <&4)" && size="$(wc -c < "$1")" && ((size < own)); then
+            tail -c "+$((size + 1))" <&3 | head -c "$((own - size))" >> "$1"
+          fi
+        '
+        exec > >(exec "${BASH}" -c "${JOB_LOG_READER}" _ "${JOB_LOG}") 2>&1
         # ─── The agent model: the setup of the night ────────────────────────
         # rotation.roster in the Secret kube-agents-eval-rotation (mounted at
         # /etc/eval-rotation; no other job mounts it; namespace test-pods on
@@ -7510,9 +7610,12 @@ periodics:
   # cases as eight parts (EVAL_NIGHTLY_PART); this is part main-c, and the
   # other seven ci-kube-agents-eval-model-rotation-lane1-* jobs run the other parts on the same
   # night's setup. The calendar is one key of a Secret read by no other
-  # job, so this block names no model; the scripts it runs print the
-  # night's model in the build log. Another lane is another set of eight
-  # blocks with its own lane number and its own lines in the calendar.
+  # job, so this block names no model. The scripts it runs print the
+  # night's model, and Deck serves the log of a job's pod to anyone. So
+  # the script sends only its first line to the pod's log, and every
+  # later line to job-log.txt in the run's artifacts. Another lane is
+  # another set of eight blocks with its own lane number and its own
+  # lines in the calendar.
   #
   # What it grades: main as the main nightly took it that night. The main
   # nightly's parts start at 00:00 UTC and each checks out main's head; this
@@ -7524,8 +7627,9 @@ periodics:
   # artifacts/night-under-test.json.
   #
   # Its record: the result files of each build, under this job's name in the
-  # log bucket. It does not read the evidence store (EVAL_BASELINE_STORE is
-  # not set), and it appends nothing to it: every setup names a reasoning
+  # log bucket, and the job's own log in artifacts/job-log.txt there. It
+  # does not read the evidence store (EVAL_BASELINE_STORE is not set), and
+  # it appends nothing to it: every setup names a reasoning
   # effort, hack/ci-eval-pr.sh turns the write off for a run with one, and
   # this job's identity can only read the store. No dashboard target is
   # set, so it publishes no dashboard either, and shadow replay and replay
@@ -7587,6 +7691,52 @@ periodics:
       - -c
       - |
         set -euo pipefail
+        # ─── The job's log: to the run's artifacts ──────────────────────────
+        # Deck serves the log of this job's pod to anyone, while the job runs
+        # and until its pod is removed, and the scripts this job runs print
+        # the night's model. So the script sends the pod's log the one line
+        # below, and every later line to job-log.txt in the run's artifacts,
+        # in the log bucket. While the job runs, the log is that file in the
+        # pod. The output stays a pipe, as Prow's entrypoint gives it, and a
+        # reader appends what it gets to the file. About the reader:
+        # - It keeps the pod's log as its error stream. The entrypoint
+        #   waits for every process that holds that stream before it takes
+        #   the job as ended (Wait in sigs.k8s.io/prow
+        #   pkg/entrypoint/run.go), so the file is whole by then. After a
+        #   timeout or an abort that wait ends with the grace period.
+        # - It ignores HUP, INT and TERM, so a signal that reaches it too
+        #   does not cut off the lines of the cleanup that the signal
+        #   starts. It has a shell of its own for that: what a trap inside
+        #   the process substitution gives its program for INT differs
+        #   between bash versions (5.2.15 and 5.3 by their source, 3.2.57
+        #   and 5.3.20 as run).
+        # - At its end it adds to the file what the file lacks. When the
+        #   pod is deleted, Prow's sidecar puts a copy in the place of
+        #   each artifact file at once (handleFile in
+        #   pkg/sidecar/censor.go), and the reader's later lines go to the
+        #   file that was there before. The reader holds that file open.
+        #   When the file that has the name at the end is shorter, the
+        #   reader appends the bytes that it lacks, and no more. That
+        #   step comes when no process holds the script's output any
+        #   more. If the deleted pod ends first, the upload ends where
+        #   the pod was deleted, as build-log.txt does with no reader.
+        # - The script depends on it. If the reader ends early, the
+        #   script's next write ends the script, with no teardown and no
+        #   return of the lease.
+        echo "The log of this run is job-log.txt in the run's artifacts, in the log bucket."
+        readonly JOB_LOG_DIR="${ARTIFACTS:-/logs/artifacts}"
+        readonly JOB_LOG="${JOB_LOG_DIR}/job-log.txt"
+        mkdir -p "${JOB_LOG_DIR}"
+        : >> "${JOB_LOG}"
+        readonly JOB_LOG_READER='
+          trap "" HUP INT TERM
+          exec 3< "$1" 4< "$1"
+          cat >> "$1"
+          if own="$(wc -c <&4)" && size="$(wc -c < "$1")" && ((size < own)); then
+            tail -c "+$((size + 1))" <&3 | head -c "$((own - size))" >> "$1"
+          fi
+        '
+        exec > >(exec "${BASH}" -c "${JOB_LOG_READER}" _ "${JOB_LOG}") 2>&1
         # ─── The agent model: the setup of the night ────────────────────────
         # rotation.roster in the Secret kube-agents-eval-rotation (mounted at
         # /etc/eval-rotation; no other job mounts it; namespace test-pods on
@@ -7975,9 +8125,12 @@ periodics:
   # cases as eight parts (EVAL_NIGHTLY_PART); this is part main-d, and the
   # other seven ci-kube-agents-eval-model-rotation-lane1-* jobs run the other parts on the same
   # night's setup. The calendar is one key of a Secret read by no other
-  # job, so this block names no model; the scripts it runs print the
-  # night's model in the build log. Another lane is another set of eight
-  # blocks with its own lane number and its own lines in the calendar.
+  # job, so this block names no model. The scripts it runs print the
+  # night's model, and Deck serves the log of a job's pod to anyone. So
+  # the script sends only its first line to the pod's log, and every
+  # later line to job-log.txt in the run's artifacts. Another lane is
+  # another set of eight blocks with its own lane number and its own
+  # lines in the calendar.
   #
   # What it grades: main as the main nightly took it that night. The main
   # nightly's parts start at 00:00 UTC and each checks out main's head; this
@@ -7989,8 +8142,9 @@ periodics:
   # artifacts/night-under-test.json.
   #
   # Its record: the result files of each build, under this job's name in the
-  # log bucket. It does not read the evidence store (EVAL_BASELINE_STORE is
-  # not set), and it appends nothing to it: every setup names a reasoning
+  # log bucket, and the job's own log in artifacts/job-log.txt there. It
+  # does not read the evidence store (EVAL_BASELINE_STORE is not set), and
+  # it appends nothing to it: every setup names a reasoning
   # effort, hack/ci-eval-pr.sh turns the write off for a run with one, and
   # this job's identity can only read the store. No dashboard target is
   # set, so it publishes no dashboard either, and shadow replay and replay
@@ -8052,6 +8206,52 @@ periodics:
       - -c
       - |
         set -euo pipefail
+        # ─── The job's log: to the run's artifacts ──────────────────────────
+        # Deck serves the log of this job's pod to anyone, while the job runs
+        # and until its pod is removed, and the scripts this job runs print
+        # the night's model. So the script sends the pod's log the one line
+        # below, and every later line to job-log.txt in the run's artifacts,
+        # in the log bucket. While the job runs, the log is that file in the
+        # pod. The output stays a pipe, as Prow's entrypoint gives it, and a
+        # reader appends what it gets to the file. About the reader:
+        # - It keeps the pod's log as its error stream. The entrypoint
+        #   waits for every process that holds that stream before it takes
+        #   the job as ended (Wait in sigs.k8s.io/prow
+        #   pkg/entrypoint/run.go), so the file is whole by then. After a
+        #   timeout or an abort that wait ends with the grace period.
+        # - It ignores HUP, INT and TERM, so a signal that reaches it too
+        #   does not cut off the lines of the cleanup that the signal
+        #   starts. It has a shell of its own for that: what a trap inside
+        #   the process substitution gives its program for INT differs
+        #   between bash versions (5.2.15 and 5.3 by their source, 3.2.57
+        #   and 5.3.20 as run).
+        # - At its end it adds to the file what the file lacks. When the
+        #   pod is deleted, Prow's sidecar puts a copy in the place of
+        #   each artifact file at once (handleFile in
+        #   pkg/sidecar/censor.go), and the reader's later lines go to the
+        #   file that was there before. The reader holds that file open.
+        #   When the file that has the name at the end is shorter, the
+        #   reader appends the bytes that it lacks, and no more. That
+        #   step comes when no process holds the script's output any
+        #   more. If the deleted pod ends first, the upload ends where
+        #   the pod was deleted, as build-log.txt does with no reader.
+        # - The script depends on it. If the reader ends early, the
+        #   script's next write ends the script, with no teardown and no
+        #   return of the lease.
+        echo "The log of this run is job-log.txt in the run's artifacts, in the log bucket."
+        readonly JOB_LOG_DIR="${ARTIFACTS:-/logs/artifacts}"
+        readonly JOB_LOG="${JOB_LOG_DIR}/job-log.txt"
+        mkdir -p "${JOB_LOG_DIR}"
+        : >> "${JOB_LOG}"
+        readonly JOB_LOG_READER='
+          trap "" HUP INT TERM
+          exec 3< "$1" 4< "$1"
+          cat >> "$1"
+          if own="$(wc -c <&4)" && size="$(wc -c < "$1")" && ((size < own)); then
+            tail -c "+$((size + 1))" <&3 | head -c "$((own - size))" >> "$1"
+          fi
+        '
+        exec > >(exec "${BASH}" -c "${JOB_LOG_READER}" _ "${JOB_LOG}") 2>&1
         # ─── The agent model: the setup of the night ────────────────────────
         # rotation.roster in the Secret kube-agents-eval-rotation (mounted at
         # /etc/eval-rotation; no other job mounts it; namespace test-pods on
@@ -8440,9 +8640,12 @@ periodics:
   # cases as eight parts (EVAL_NIGHTLY_PART); this is part main-e, and the
   # other seven ci-kube-agents-eval-model-rotation-lane1-* jobs run the other parts on the same
   # night's setup. The calendar is one key of a Secret read by no other
-  # job, so this block names no model; the scripts it runs print the
-  # night's model in the build log. Another lane is another set of eight
-  # blocks with its own lane number and its own lines in the calendar.
+  # job, so this block names no model. The scripts it runs print the
+  # night's model, and Deck serves the log of a job's pod to anyone. So
+  # the script sends only its first line to the pod's log, and every
+  # later line to job-log.txt in the run's artifacts. Another lane is
+  # another set of eight blocks with its own lane number and its own
+  # lines in the calendar.
   #
   # What it grades: main as the main nightly took it that night. The main
   # nightly's parts start at 00:00 UTC and each checks out main's head; this
@@ -8454,8 +8657,9 @@ periodics:
   # artifacts/night-under-test.json.
   #
   # Its record: the result files of each build, under this job's name in the
-  # log bucket. It does not read the evidence store (EVAL_BASELINE_STORE is
-  # not set), and it appends nothing to it: every setup names a reasoning
+  # log bucket, and the job's own log in artifacts/job-log.txt there. It
+  # does not read the evidence store (EVAL_BASELINE_STORE is not set), and
+  # it appends nothing to it: every setup names a reasoning
   # effort, hack/ci-eval-pr.sh turns the write off for a run with one, and
   # this job's identity can only read the store. No dashboard target is
   # set, so it publishes no dashboard either, and shadow replay and replay
@@ -8517,6 +8721,52 @@ periodics:
       - -c
       - |
         set -euo pipefail
+        # ─── The job's log: to the run's artifacts ──────────────────────────
+        # Deck serves the log of this job's pod to anyone, while the job runs
+        # and until its pod is removed, and the scripts this job runs print
+        # the night's model. So the script sends the pod's log the one line
+        # below, and every later line to job-log.txt in the run's artifacts,
+        # in the log bucket. While the job runs, the log is that file in the
+        # pod. The output stays a pipe, as Prow's entrypoint gives it, and a
+        # reader appends what it gets to the file. About the reader:
+        # - It keeps the pod's log as its error stream. The entrypoint
+        #   waits for every process that holds that stream before it takes
+        #   the job as ended (Wait in sigs.k8s.io/prow
+        #   pkg/entrypoint/run.go), so the file is whole by then. After a
+        #   timeout or an abort that wait ends with the grace period.
+        # - It ignores HUP, INT and TERM, so a signal that reaches it too
+        #   does not cut off the lines of the cleanup that the signal
+        #   starts. It has a shell of its own for that: what a trap inside
+        #   the process substitution gives its program for INT differs
+        #   between bash versions (5.2.15 and 5.3 by their source, 3.2.57
+        #   and 5.3.20 as run).
+        # - At its end it adds to the file what the file lacks. When the
+        #   pod is deleted, Prow's sidecar puts a copy in the place of
+        #   each artifact file at once (handleFile in
+        #   pkg/sidecar/censor.go), and the reader's later lines go to the
+        #   file that was there before. The reader holds that file open.
+        #   When the file that has the name at the end is shorter, the
+        #   reader appends the bytes that it lacks, and no more. That
+        #   step comes when no process holds the script's output any
+        #   more. If the deleted pod ends first, the upload ends where
+        #   the pod was deleted, as build-log.txt does with no reader.
+        # - The script depends on it. If the reader ends early, the
+        #   script's next write ends the script, with no teardown and no
+        #   return of the lease.
+        echo "The log of this run is job-log.txt in the run's artifacts, in the log bucket."
+        readonly JOB_LOG_DIR="${ARTIFACTS:-/logs/artifacts}"
+        readonly JOB_LOG="${JOB_LOG_DIR}/job-log.txt"
+        mkdir -p "${JOB_LOG_DIR}"
+        : >> "${JOB_LOG}"
+        readonly JOB_LOG_READER='
+          trap "" HUP INT TERM
+          exec 3< "$1" 4< "$1"
+          cat >> "$1"
+          if own="$(wc -c <&4)" && size="$(wc -c < "$1")" && ((size < own)); then
+            tail -c "+$((size + 1))" <&3 | head -c "$((own - size))" >> "$1"
+          fi
+        '
+        exec > >(exec "${BASH}" -c "${JOB_LOG_READER}" _ "${JOB_LOG}") 2>&1
         # ─── The agent model: the setup of the night ────────────────────────
         # rotation.roster in the Secret kube-agents-eval-rotation (mounted at
         # /etc/eval-rotation; no other job mounts it; namespace test-pods on
@@ -8905,9 +9155,12 @@ periodics:
   # cases as eight parts (EVAL_NIGHTLY_PART); this is part writers-a, and the
   # other seven ci-kube-agents-eval-model-rotation-lane1-* jobs run the other parts on the same
   # night's setup. The calendar is one key of a Secret read by no other
-  # job, so this block names no model; the scripts it runs print the
-  # night's model in the build log. Another lane is another set of eight
-  # blocks with its own lane number and its own lines in the calendar.
+  # job, so this block names no model. The scripts it runs print the
+  # night's model, and Deck serves the log of a job's pod to anyone. So
+  # the script sends only its first line to the pod's log, and every
+  # later line to job-log.txt in the run's artifacts. Another lane is
+  # another set of eight blocks with its own lane number and its own
+  # lines in the calendar.
   #
   # What it grades: main as the main nightly took it that night. The main
   # nightly's parts start at 00:00 UTC and each checks out main's head; this
@@ -8919,8 +9172,9 @@ periodics:
   # artifacts/night-under-test.json.
   #
   # Its record: the result files of each build, under this job's name in the
-  # log bucket. It does not read the evidence store (EVAL_BASELINE_STORE is
-  # not set), and it appends nothing to it: every setup names a reasoning
+  # log bucket, and the job's own log in artifacts/job-log.txt there. It
+  # does not read the evidence store (EVAL_BASELINE_STORE is not set), and
+  # it appends nothing to it: every setup names a reasoning
   # effort, hack/ci-eval-pr.sh turns the write off for a run with one, and
   # this job's identity can only read the store. No dashboard target is
   # set, so it publishes no dashboard either, and shadow replay and replay
@@ -8982,6 +9236,52 @@ periodics:
       - -c
       - |
         set -euo pipefail
+        # ─── The job's log: to the run's artifacts ──────────────────────────
+        # Deck serves the log of this job's pod to anyone, while the job runs
+        # and until its pod is removed, and the scripts this job runs print
+        # the night's model. So the script sends the pod's log the one line
+        # below, and every later line to job-log.txt in the run's artifacts,
+        # in the log bucket. While the job runs, the log is that file in the
+        # pod. The output stays a pipe, as Prow's entrypoint gives it, and a
+        # reader appends what it gets to the file. About the reader:
+        # - It keeps the pod's log as its error stream. The entrypoint
+        #   waits for every process that holds that stream before it takes
+        #   the job as ended (Wait in sigs.k8s.io/prow
+        #   pkg/entrypoint/run.go), so the file is whole by then. After a
+        #   timeout or an abort that wait ends with the grace period.
+        # - It ignores HUP, INT and TERM, so a signal that reaches it too
+        #   does not cut off the lines of the cleanup that the signal
+        #   starts. It has a shell of its own for that: what a trap inside
+        #   the process substitution gives its program for INT differs
+        #   between bash versions (5.2.15 and 5.3 by their source, 3.2.57
+        #   and 5.3.20 as run).
+        # - At its end it adds to the file what the file lacks. When the
+        #   pod is deleted, Prow's sidecar puts a copy in the place of
+        #   each artifact file at once (handleFile in
+        #   pkg/sidecar/censor.go), and the reader's later lines go to the
+        #   file that was there before. The reader holds that file open.
+        #   When the file that has the name at the end is shorter, the
+        #   reader appends the bytes that it lacks, and no more. That
+        #   step comes when no process holds the script's output any
+        #   more. If the deleted pod ends first, the upload ends where
+        #   the pod was deleted, as build-log.txt does with no reader.
+        # - The script depends on it. If the reader ends early, the
+        #   script's next write ends the script, with no teardown and no
+        #   return of the lease.
+        echo "The log of this run is job-log.txt in the run's artifacts, in the log bucket."
+        readonly JOB_LOG_DIR="${ARTIFACTS:-/logs/artifacts}"
+        readonly JOB_LOG="${JOB_LOG_DIR}/job-log.txt"
+        mkdir -p "${JOB_LOG_DIR}"
+        : >> "${JOB_LOG}"
+        readonly JOB_LOG_READER='
+          trap "" HUP INT TERM
+          exec 3< "$1" 4< "$1"
+          cat >> "$1"
+          if own="$(wc -c <&4)" && size="$(wc -c < "$1")" && ((size < own)); then
+            tail -c "+$((size + 1))" <&3 | head -c "$((own - size))" >> "$1"
+          fi
+        '
+        exec > >(exec "${BASH}" -c "${JOB_LOG_READER}" _ "${JOB_LOG}") 2>&1
         # ─── The agent model: the setup of the night ────────────────────────
         # rotation.roster in the Secret kube-agents-eval-rotation (mounted at
         # /etc/eval-rotation; no other job mounts it; namespace test-pods on
@@ -9370,9 +9670,12 @@ periodics:
   # cases as eight parts (EVAL_NIGHTLY_PART); this is part writers-b, and the
   # other seven ci-kube-agents-eval-model-rotation-lane1-* jobs run the other parts on the same
   # night's setup. The calendar is one key of a Secret read by no other
-  # job, so this block names no model; the scripts it runs print the
-  # night's model in the build log. Another lane is another set of eight
-  # blocks with its own lane number and its own lines in the calendar.
+  # job, so this block names no model. The scripts it runs print the
+  # night's model, and Deck serves the log of a job's pod to anyone. So
+  # the script sends only its first line to the pod's log, and every
+  # later line to job-log.txt in the run's artifacts. Another lane is
+  # another set of eight blocks with its own lane number and its own
+  # lines in the calendar.
   #
   # What it grades: main as the main nightly took it that night. The main
   # nightly's parts start at 00:00 UTC and each checks out main's head; this
@@ -9384,8 +9687,9 @@ periodics:
   # artifacts/night-under-test.json.
   #
   # Its record: the result files of each build, under this job's name in the
-  # log bucket. It does not read the evidence store (EVAL_BASELINE_STORE is
-  # not set), and it appends nothing to it: every setup names a reasoning
+  # log bucket, and the job's own log in artifacts/job-log.txt there. It
+  # does not read the evidence store (EVAL_BASELINE_STORE is not set), and
+  # it appends nothing to it: every setup names a reasoning
   # effort, hack/ci-eval-pr.sh turns the write off for a run with one, and
   # this job's identity can only read the store. No dashboard target is
   # set, so it publishes no dashboard either, and shadow replay and replay
@@ -9447,6 +9751,52 @@ periodics:
       - -c
       - |
         set -euo pipefail
+        # ─── The job's log: to the run's artifacts ──────────────────────────
+        # Deck serves the log of this job's pod to anyone, while the job runs
+        # and until its pod is removed, and the scripts this job runs print
+        # the night's model. So the script sends the pod's log the one line
+        # below, and every later line to job-log.txt in the run's artifacts,
+        # in the log bucket. While the job runs, the log is that file in the
+        # pod. The output stays a pipe, as Prow's entrypoint gives it, and a
+        # reader appends what it gets to the file. About the reader:
+        # - It keeps the pod's log as its error stream. The entrypoint
+        #   waits for every process that holds that stream before it takes
+        #   the job as ended (Wait in sigs.k8s.io/prow
+        #   pkg/entrypoint/run.go), so the file is whole by then. After a
+        #   timeout or an abort that wait ends with the grace period.
+        # - It ignores HUP, INT and TERM, so a signal that reaches it too
+        #   does not cut off the lines of the cleanup that the signal
+        #   starts. It has a shell of its own for that: what a trap inside
+        #   the process substitution gives its program for INT differs
+        #   between bash versions (5.2.15 and 5.3 by their source, 3.2.57
+        #   and 5.3.20 as run).
+        # - At its end it adds to the file what the file lacks. When the
+        #   pod is deleted, Prow's sidecar puts a copy in the place of
+        #   each artifact file at once (handleFile in
+        #   pkg/sidecar/censor.go), and the reader's later lines go to the
+        #   file that was there before. The reader holds that file open.
+        #   When the file that has the name at the end is shorter, the
+        #   reader appends the bytes that it lacks, and no more. That
+        #   step comes when no process holds the script's output any
+        #   more. If the deleted pod ends first, the upload ends where
+        #   the pod was deleted, as build-log.txt does with no reader.
+        # - The script depends on it. If the reader ends early, the
+        #   script's next write ends the script, with no teardown and no
+        #   return of the lease.
+        echo "The log of this run is job-log.txt in the run's artifacts, in the log bucket."
+        readonly JOB_LOG_DIR="${ARTIFACTS:-/logs/artifacts}"
+        readonly JOB_LOG="${JOB_LOG_DIR}/job-log.txt"
+        mkdir -p "${JOB_LOG_DIR}"
+        : >> "${JOB_LOG}"
+        readonly JOB_LOG_READER='
+          trap "" HUP INT TERM
+          exec 3< "$1" 4< "$1"
+          cat >> "$1"
+          if own="$(wc -c <&4)" && size="$(wc -c < "$1")" && ((size < own)); then
+            tail -c "+$((size + 1))" <&3 | head -c "$((own - size))" >> "$1"
+          fi
+        '
+        exec > >(exec "${BASH}" -c "${JOB_LOG_READER}" _ "${JOB_LOG}") 2>&1
         # ─── The agent model: the setup of the night ────────────────────────
         # rotation.roster in the Secret kube-agents-eval-rotation (mounted at
         # /etc/eval-rotation; no other job mounts it; namespace test-pods on
@@ -9835,9 +10185,12 @@ periodics:
   # cases as eight parts (EVAL_NIGHTLY_PART); this is part writers-c, and the
   # other seven ci-kube-agents-eval-model-rotation-lane1-* jobs run the other parts on the same
   # night's setup. The calendar is one key of a Secret read by no other
-  # job, so this block names no model; the scripts it runs print the
-  # night's model in the build log. Another lane is another set of eight
-  # blocks with its own lane number and its own lines in the calendar.
+  # job, so this block names no model. The scripts it runs print the
+  # night's model, and Deck serves the log of a job's pod to anyone. So
+  # the script sends only its first line to the pod's log, and every
+  # later line to job-log.txt in the run's artifacts. Another lane is
+  # another set of eight blocks with its own lane number and its own
+  # lines in the calendar.
   #
   # What it grades: main as the main nightly took it that night. The main
   # nightly's parts start at 00:00 UTC and each checks out main's head; this
@@ -9849,8 +10202,9 @@ periodics:
   # artifacts/night-under-test.json.
   #
   # Its record: the result files of each build, under this job's name in the
-  # log bucket. It does not read the evidence store (EVAL_BASELINE_STORE is
-  # not set), and it appends nothing to it: every setup names a reasoning
+  # log bucket, and the job's own log in artifacts/job-log.txt there. It
+  # does not read the evidence store (EVAL_BASELINE_STORE is not set), and
+  # it appends nothing to it: every setup names a reasoning
   # effort, hack/ci-eval-pr.sh turns the write off for a run with one, and
   # this job's identity can only read the store. No dashboard target is
   # set, so it publishes no dashboard either, and shadow replay and replay
@@ -9912,6 +10266,52 @@ periodics:
       - -c
       - |
         set -euo pipefail
+        # ─── The job's log: to the run's artifacts ──────────────────────────
+        # Deck serves the log of this job's pod to anyone, while the job runs
+        # and until its pod is removed, and the scripts this job runs print
+        # the night's model. So the script sends the pod's log the one line
+        # below, and every later line to job-log.txt in the run's artifacts,
+        # in the log bucket. While the job runs, the log is that file in the
+        # pod. The output stays a pipe, as Prow's entrypoint gives it, and a
+        # reader appends what it gets to the file. About the reader:
+        # - It keeps the pod's log as its error stream. The entrypoint
+        #   waits for every process that holds that stream before it takes
+        #   the job as ended (Wait in sigs.k8s.io/prow
+        #   pkg/entrypoint/run.go), so the file is whole by then. After a
+        #   timeout or an abort that wait ends with the grace period.
+        # - It ignores HUP, INT and TERM, so a signal that reaches it too
+        #   does not cut off the lines of the cleanup that the signal
+        #   starts. It has a shell of its own for that: what a trap inside
+        #   the process substitution gives its program for INT differs
+        #   between bash versions (5.2.15 and 5.3 by their source, 3.2.57
+        #   and 5.3.20 as run).
+        # - At its end it adds to the file what the file lacks. When the
+        #   pod is deleted, Prow's sidecar puts a copy in the place of
+        #   each artifact file at once (handleFile in
+        #   pkg/sidecar/censor.go), and the reader's later lines go to the
+        #   file that was there before. The reader holds that file open.
+        #   When the file that has the name at the end is shorter, the
+        #   reader appends the bytes that it lacks, and no more. That
+        #   step comes when no process holds the script's output any
+        #   more. If the deleted pod ends first, the upload ends where
+        #   the pod was deleted, as build-log.txt does with no reader.
+        # - The script depends on it. If the reader ends early, the
+        #   script's next write ends the script, with no teardown and no
+        #   return of the lease.
+        echo "The log of this run is job-log.txt in the run's artifacts, in the log bucket."
+        readonly JOB_LOG_DIR="${ARTIFACTS:-/logs/artifacts}"
+        readonly JOB_LOG="${JOB_LOG_DIR}/job-log.txt"
+        mkdir -p "${JOB_LOG_DIR}"
+        : >> "${JOB_LOG}"
+        readonly JOB_LOG_READER='
+          trap "" HUP INT TERM
+          exec 3< "$1" 4< "$1"
+          cat >> "$1"
+          if own="$(wc -c <&4)" && size="$(wc -c < "$1")" && ((size < own)); then
+            tail -c "+$((size + 1))" <&3 | head -c "$((own - size))" >> "$1"
+          fi
+        '
+        exec > >(exec "${BASH}" -c "${JOB_LOG_READER}" _ "${JOB_LOG}") 2>&1
         # ─── The agent model: the setup of the night ────────────────────────
         # rotation.roster in the Secret kube-agents-eval-rotation (mounted at
         # /etc/eval-rotation; no other job mounts it; namespace test-pods on
