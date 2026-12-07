@@ -188,7 +188,7 @@ postsubmits:
     spec:
       serviceAccountName: prowjob-default-sa
       containers:
-      - image: gcr.io/k8s-staging-test-infra/kubekins-e2e:latest-1.32
+      - image: gcr.io/k8s-staging-test-infra/kubekins-e2e:latest-1.34
         command:
         - /bin/bash
         - -c
@@ -620,7 +620,7 @@ postsubmits:
     spec:
       serviceAccountName: seeded-fleet-reconciler
       containers:
-      - image: gcr.io/k8s-staging-test-infra/kubekins-e2e:latest-1.32
+      - image: gcr.io/k8s-staging-test-infra/kubekins-e2e:latest-1.34
         command:
         - /bin/bash
         - -c
