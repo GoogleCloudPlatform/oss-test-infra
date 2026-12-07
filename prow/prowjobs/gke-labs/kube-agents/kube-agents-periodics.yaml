@@ -133,6 +133,72 @@ periodics:
         requests:
           cpu: 250m
           memory: 512Mi
+- name: ci-kube-agents-minter-budget
+  # Every five minutes, and each run reads for about four of them (--duration
+  # 270 below: a read at 0, 60, 120, 180 and 240 seconds), so the published
+  # reading is about a minute old. The eval job ignores a reading older than
+  # five minutes (minter_budget_pause in kube-agents hack/ci-eval-pr.sh), so a
+  # longer interval would switch its pause off between runs.
+  cron: "*/5 * * * *"
+  # Same cluster as the pull sweep, whose identity this job runs as.
+  cluster: build-kube-agents
+  # A run that starts late does not overlap the next: Prow holds the next
+  # until this one ends.
+  max_concurrency: 1
+  decorate: true
+  decoration_config:
+    # About four minutes of reads plus the clone and one token mint. The
+    # script bounds its own gcloud calls; this ceiling is for a hung pod.
+    timeout: 10m
+    # Logs go to a bucket kube-agents owns: this job runs under its own
+    # identity, which cannot write the cluster default gs://kube-agents-prow.
+    gcs_configuration:
+      bucket: kube-agents-periodic-logs
+  extra_refs:
+  - org: gke-labs
+    repo: kube-agents
+    base_ref: main
+  annotations:
+    testgrid-dashboards: googleoss-kube-agents
+    testgrid-tab-name: minter-budget
+    description: >-
+      Publishes how much of the eval token minter's hourly GitHub request
+      budget is left: the limit, the used and remaining counts and the reset
+      time, to gs://kube-agents-dashboards/evals/minter-budget.json. Eval runs
+      read it and wait for the reset before starting a case when it is low
+      (kube-agents#8457). Runs main only, never pull-request code, which is
+      why it and not the presubmit signs for the App.
+  spec:
+    # The pull sweep's identity: eval-pull-sweeper is the one service account
+    # with signer rights on the pool's minter keys, and no job that runs
+    # pull-request code may run as it. Beyond those rights this job needs
+    # write on the one object it publishes (kube-agents
+    # docs/ci-pool-projects.md 5.5).
+    serviceAccountName: eval-pull-sweeper
+    containers:
+    # A pinned version, not :alpine. From 589.0.0 (2026-10-13) the alpine
+    # image has no python3 on PATH; 588.0.0 has /usr/local/bin/python3.
+    - image: gcr.io/google.com/cloudsdktool/google-cloud-cli:588.0.0-alpine
+      command:
+      - /bin/sh
+      - -c
+      # The working directory after an extra_refs clone is the repo root. The
+      # script signs through a pool project's key, mints a token that can read
+      # one repository's metadata and nothing else, reads GET /rate_limit
+      # (which GitHub does not charge) once a minute, writes each reading to
+      # the object and the last one to the artifacts, and revokes the token
+      # before it exits. It leases nothing from Boskos. Exit 1 means no
+      # reading was published in the whole run; eval runs then find no fresh
+      # reading and start their cases without waiting.
+      - |
+        set -eu
+        python3 hack/ci_minter_budget.py \
+          --publish gs://kube-agents-dashboards/evals/minter-budget.json \
+          --duration 270
+      resources:
+        requests:
+          cpu: 100m
+          memory: 256Mi
 - name: ci-kube-agents-compute-sweep
   # Hourly: the script deletes only plants older than 4 hours
   # (DEFAULT_MAX_AGE_HOURS in hack/ci_sweep_compute_plants.py), so a shorter
