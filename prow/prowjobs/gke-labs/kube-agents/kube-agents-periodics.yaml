@@ -248,7 +248,7 @@ periodics:
     # that runs pull-request code may run as it.
     serviceAccountName: seeded-fleet-reconciler
     containers:
-    - image: gcr.io/k8s-staging-test-infra/kubekins-e2e:latest-1.32
+    - image: gcr.io/k8s-staging-test-infra/kubekins-e2e:latest-1.34
       command:
       - /bin/bash
       - -c
@@ -384,7 +384,7 @@ periodics:
     # prerequisites of this file: without them this pod does not schedule.
     serviceAccountName: eval-baseline-recorder
     containers:
-    - image: gcr.io/k8s-staging-test-infra/kubekins-e2e:latest-1.32
+    - image: gcr.io/k8s-staging-test-infra/kubekins-e2e:latest-1.34
       command:
       - /bin/bash
       - -c
@@ -815,7 +815,7 @@ periodics:
     # prerequisites of this file: without them this pod does not schedule.
     serviceAccountName: eval-baseline-recorder
     containers:
-    - image: gcr.io/k8s-staging-test-infra/kubekins-e2e:latest-1.32
+    - image: gcr.io/k8s-staging-test-infra/kubekins-e2e:latest-1.34
       command:
       - /bin/bash
       - -c
@@ -1223,7 +1223,7 @@ periodics:
     # prerequisites of this file: without them this pod does not schedule.
     serviceAccountName: eval-baseline-recorder
     containers:
-    - image: gcr.io/k8s-staging-test-infra/kubekins-e2e:latest-1.32
+    - image: gcr.io/k8s-staging-test-infra/kubekins-e2e:latest-1.34
       command:
       - /bin/bash
       - -c
@@ -1596,7 +1596,7 @@ periodics:
     # prerequisites of this file: without them this pod does not schedule.
     serviceAccountName: eval-baseline-recorder
     containers:
-    - image: gcr.io/k8s-staging-test-infra/kubekins-e2e:latest-1.32
+    - image: gcr.io/k8s-staging-test-infra/kubekins-e2e:latest-1.34
       command:
       - /bin/bash
       - -c
@@ -2026,7 +2026,7 @@ periodics:
     # prerequisites of this file: without them this pod does not schedule.
     serviceAccountName: eval-baseline-recorder
     containers:
-    - image: gcr.io/k8s-staging-test-infra/kubekins-e2e:latest-1.32
+    - image: gcr.io/k8s-staging-test-infra/kubekins-e2e:latest-1.34
       command:
       - /bin/bash
       - -c
@@ -2443,7 +2443,7 @@ periodics:
     # prerequisites of this file: without them this pod does not schedule.
     serviceAccountName: eval-baseline-recorder
     containers:
-    - image: gcr.io/k8s-staging-test-infra/kubekins-e2e:latest-1.32
+    - image: gcr.io/k8s-staging-test-infra/kubekins-e2e:latest-1.34
       command:
       - /bin/bash
       - -c
@@ -2860,7 +2860,7 @@ periodics:
     # prerequisites of this file: without them this pod does not schedule.
     serviceAccountName: eval-baseline-recorder
     containers:
-    - image: gcr.io/k8s-staging-test-infra/kubekins-e2e:latest-1.32
+    - image: gcr.io/k8s-staging-test-infra/kubekins-e2e:latest-1.34
       command:
       - /bin/bash
       - -c
@@ -3250,7 +3250,7 @@ periodics:
     # prerequisites of this file: without them this pod does not schedule.
     serviceAccountName: eval-baseline-recorder
     containers:
-    - image: gcr.io/k8s-staging-test-infra/kubekins-e2e:latest-1.32
+    - image: gcr.io/k8s-staging-test-infra/kubekins-e2e:latest-1.34
       command:
       - /bin/bash
       - -c
@@ -3564,7 +3564,7 @@ periodics:
   spec:
     serviceAccountName: eval-baseline-recorder
     containers:
-    - image: gcr.io/k8s-staging-test-infra/kubekins-e2e:latest-1.32
+    - image: gcr.io/k8s-staging-test-infra/kubekins-e2e:latest-1.34
       command:
       - /bin/bash
       - -c
@@ -3806,7 +3806,7 @@ periodics:
     # prerequisites of this file: without them this pod does not schedule.
     serviceAccountName: eval-baseline-recorder
     containers:
-    - image: gcr.io/k8s-staging-test-infra/kubekins-e2e:latest-1.32
+    - image: gcr.io/k8s-staging-test-infra/kubekins-e2e:latest-1.34
       command:
       - /bin/bash
       - -c
@@ -4179,7 +4179,7 @@ periodics:
     # prerequisites of this file: without them this pod does not schedule.
     serviceAccountName: eval-baseline-recorder
     containers:
-    - image: gcr.io/k8s-staging-test-infra/kubekins-e2e:latest-1.32
+    - image: gcr.io/k8s-staging-test-infra/kubekins-e2e:latest-1.34
       command:
       - /bin/bash
       - -c
@@ -4568,7 +4568,7 @@ periodics:
     # prerequisites of this file: without them this pod does not schedule.
     serviceAccountName: eval-baseline-recorder
     containers:
-    - image: gcr.io/k8s-staging-test-infra/kubekins-e2e:latest-1.32
+    - image: gcr.io/k8s-staging-test-infra/kubekins-e2e:latest-1.34
       command:
       - /bin/bash
       - -c
@@ -4961,7 +4961,7 @@ periodics:
     # prerequisites of this file: without them this pod does not schedule.
     serviceAccountName: eval-baseline-recorder
     containers:
-    - image: gcr.io/k8s-staging-test-infra/kubekins-e2e:latest-1.32
+    - image: gcr.io/k8s-staging-test-infra/kubekins-e2e:latest-1.34
       command:
       - /bin/bash
       - -c
@@ -5299,7 +5299,7 @@ periodics:
     # unused; this job runs main only, never pull-request code.
     serviceAccountName: eval-baseline-recorder
     containers:
-    - image: gcr.io/k8s-staging-test-infra/kubekins-e2e:latest-1.32
+    - image: gcr.io/k8s-staging-test-infra/kubekins-e2e:latest-1.34
       command:
       - /bin/bash
       - -c
@@ -5601,7 +5601,7 @@ periodics:
     # unused; this job runs main only, never pull-request code.
     serviceAccountName: eval-baseline-recorder
     containers:
-    - image: gcr.io/k8s-staging-test-infra/kubekins-e2e:latest-1.32
+    - image: gcr.io/k8s-staging-test-infra/kubekins-e2e:latest-1.34
       command:
       - /bin/bash
       - -c
@@ -5903,7 +5903,7 @@ periodics:
     # unused; this job runs main only, never pull-request code.
     serviceAccountName: eval-baseline-recorder
     containers:
-    - image: gcr.io/k8s-staging-test-infra/kubekins-e2e:latest-1.32
+    - image: gcr.io/k8s-staging-test-infra/kubekins-e2e:latest-1.34
       command:
       - /bin/bash
       - -c
@@ -6249,7 +6249,7 @@ periodics:
     # prerequisites of this file: without them this pod does not schedule.
     serviceAccountName: eval-baseline-recorder
     containers:
-    - image: gcr.io/k8s-staging-test-infra/kubekins-e2e:latest-1.32
+    - image: gcr.io/k8s-staging-test-infra/kubekins-e2e:latest-1.34
       command:
       - /bin/bash
       - -c
@@ -6651,7 +6651,7 @@ periodics:
     # script's two opt-outs were edited away.
     serviceAccountName: prowjob-default-sa
     containers:
-    - image: gcr.io/k8s-staging-test-infra/kubekins-e2e:latest-1.32
+    - image: gcr.io/k8s-staging-test-infra/kubekins-e2e:latest-1.34
       command:
       - /bin/bash
       - -c
@@ -7116,7 +7116,7 @@ periodics:
     # script's two opt-outs were edited away.
     serviceAccountName: prowjob-default-sa
     containers:
-    - image: gcr.io/k8s-staging-test-infra/kubekins-e2e:latest-1.32
+    - image: gcr.io/k8s-staging-test-infra/kubekins-e2e:latest-1.34
       command:
       - /bin/bash
       - -c
@@ -7581,7 +7581,7 @@ periodics:
     # script's two opt-outs were edited away.
     serviceAccountName: prowjob-default-sa
     containers:
-    - image: gcr.io/k8s-staging-test-infra/kubekins-e2e:latest-1.32
+    - image: gcr.io/k8s-staging-test-infra/kubekins-e2e:latest-1.34
       command:
       - /bin/bash
       - -c
@@ -8046,7 +8046,7 @@ periodics:
     # script's two opt-outs were edited away.
     serviceAccountName: prowjob-default-sa
     containers:
-    - image: gcr.io/k8s-staging-test-infra/kubekins-e2e:latest-1.32
+    - image: gcr.io/k8s-staging-test-infra/kubekins-e2e:latest-1.34
       command:
       - /bin/bash
       - -c
@@ -8511,7 +8511,7 @@ periodics:
     # script's two opt-outs were edited away.
     serviceAccountName: prowjob-default-sa
     containers:
-    - image: gcr.io/k8s-staging-test-infra/kubekins-e2e:latest-1.32
+    - image: gcr.io/k8s-staging-test-infra/kubekins-e2e:latest-1.34
       command:
       - /bin/bash
       - -c
@@ -8976,7 +8976,7 @@ periodics:
     # script's two opt-outs were edited away.
     serviceAccountName: prowjob-default-sa
     containers:
-    - image: gcr.io/k8s-staging-test-infra/kubekins-e2e:latest-1.32
+    - image: gcr.io/k8s-staging-test-infra/kubekins-e2e:latest-1.34
       command:
       - /bin/bash
       - -c
@@ -9441,7 +9441,7 @@ periodics:
     # script's two opt-outs were edited away.
     serviceAccountName: prowjob-default-sa
     containers:
-    - image: gcr.io/k8s-staging-test-infra/kubekins-e2e:latest-1.32
+    - image: gcr.io/k8s-staging-test-infra/kubekins-e2e:latest-1.34
       command:
       - /bin/bash
       - -c
@@ -9906,7 +9906,7 @@ periodics:
     # script's two opt-outs were edited away.
     serviceAccountName: prowjob-default-sa
     containers:
-    - image: gcr.io/k8s-staging-test-infra/kubekins-e2e:latest-1.32
+    - image: gcr.io/k8s-staging-test-infra/kubekins-e2e:latest-1.34
       command:
       - /bin/bash
       - -c
