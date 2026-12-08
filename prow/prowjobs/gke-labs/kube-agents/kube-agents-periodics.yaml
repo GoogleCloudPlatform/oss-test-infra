@@ -6706,12 +6706,16 @@ periodics:
   # cases as eight parts (EVAL_NIGHTLY_PART); this is part main-a, and the
   # other seven ci-kube-agents-eval-model-rotation-lane1-* jobs run the other parts on the same
   # night's setup. The calendar is one key of a Secret read by no other
-  # job, so this block names no model. The scripts it runs print the
-  # night's model, and Deck serves the log of a job's pod to anyone. So
-  # the script sends only its first line to the pod's log, and every
-  # later line to job-log.txt in the run's artifacts. Another lane is
-  # another set of eight blocks with its own lane number and its own
-  # lines in the calendar.
+  # job. A second key of that Secret lists, for each model that a setup
+  # may name on the inference servers, its path and its count of cases
+  # at once (the script's comment on the calendar says what they are).
+  # So this block names no model. The scripts it runs print the night's
+  # model, and on a night on the inference servers the server's URL too,
+  # and Deck serves the log of a job's pod to anyone. So the script
+  # sends only its first line to the pod's log, and every later line to
+  # job-log.txt in the run's artifacts. Another lane is another set of
+  # eight blocks with its own lane number and its own lines in the
+  # calendar.
   #
   # What it grades: main as the main nightly took it that night. The main
   # nightly's parts start at 00:00 UTC and each checks out main's head; this
@@ -6755,7 +6759,10 @@ periodics:
     # down (45 to 60 min with the lease tries); the cases at one run take
     # about a third of theirs, and about 2.1 times that at high effort
     # (measured once, one model): about 3 h 50 min to 4 h 10 min for the
-    # longest part, inside this limit.
+    # longest part, inside this limit. All of these times come from hosted
+    # models. No part has been timed on the inference servers: a night
+    # there runs its own count of cases at once (rotation.endpoints), and
+    # a part may reach this limit with some of its cases not run.
     timeout: 360m
     grace_period: 5m
     # Logs and artifacts go to the bucket kube-agents owns for the runs of
@@ -6853,21 +6860,61 @@ periodics:
         # line is checked here, before any download or lease, so a typo on
         # another night stops the first night after the edit. Messages name
         # nights, never models.
+        #
+        # A setup with the provider openai_compatible runs on a model of the
+        # inference servers, not of a hosted API. The job finds the route to the
+        # servers after the lease. The model must have one line in
+        # rotation.endpoints, a second key of the same Secret:
+        #   <served name> <path> <cases at once>
+        # The served name is the model's name on the servers; the calendar
+        # line's model must equal it letter for letter. The path is the base
+        # path that an OpenAI client is given for the model, with its /v1; the
+        # job checks the path's form, not the /v1. The count, 1 to 9, is for
+        # each part: the eight parts start together, so the servers get up to
+        # eight times that count of cases at once (eight cases with a count of
+        # 1), and one case can hold several model requests at once. The effort
+        # goes to the server as written; what it does there depends on the
+        # model. rotation.endpoints is read only when a lane 1 line names
+        # this provider, and such a line is checked on every night like any
+        # other: one whose model has no line there, has two lines, or has a
+        # line of another form stops every night.
         readonly ROSTER_FILE="/etc/eval-rotation/rotation.roster"
         readonly ROSTER_LANE="1"
         readonly NIGHT_FORM='^[ab]-(mon|tue|wed|thu|fri|sat|sun)$'
         readonly LANE_FORM='^[1-9]$'
         readonly MODEL_FORM='^[a-z0-9][a-z0-9._/-]{0,63}$'
+        readonly OPENAI_COMPATIBLE_MODEL_FORM='^[A-Za-z0-9][A-Za-z0-9._/-]{0,63}$'
+        readonly MODEL_LINES_FILE="/etc/eval-rotation/rotation.endpoints"
+        readonly PROVIDER_OPENAI_COMPATIBLE="openai_compatible"
+        readonly MODEL_PATH_FORM='^(/[A-Za-z0-9._-]+)+$'
+        readonly CASES_AT_ONCE_FORM='^[1-9]$'
         readonly WEEKDAYS=(mon tue wed thu fri sat sun)
         roster_fail() {
           echo "ERROR: kube-agents-eval-rotation: rotation.roster: $*" >&2
           exit 1
         }
         [ -r "${ROSTER_FILE}" ] || roster_fail "missing (the Secret or its key is not there)"
+        # Prints "<path> <cases at once>" for a model of the servers; nothing when
+        # rotation.endpoints has no line for it or the key is not there. Fails
+        # when the model's line is of another form or the model has two lines.
+        # Lines of other models are not checked.
+        path_and_count_of() {
+          local model="$1" name path cases rest found=""
+          [ -r "${MODEL_LINES_FILE}" ] || return 0
+          while read -r name path cases rest || [ -n "${name}" ]; do
+            case "${name}" in '' | \#*) continue ;; esac
+            [ "${name}" = "${model}" ] || continue
+            [ -z "${found}" ] || return 1
+            [[ "${path}" =~ ${MODEL_PATH_FORM} ]] && [[ "${cases}" =~ ${CASES_AT_ONCE_FORM} ]] && [ -z "${rest}" ] || return 1
+            found="${path} ${cases}"
+          done < <(LC_ALL=C sed -e $'1s/^\xef\xbb\xbf//' -e 's/[[:space:]]*$//' "${MODEL_LINES_FILE}")
+          [ -z "${found}" ] || echo "${found}"
+        }
         read -r iso_week iso_weekday <<< "$(date -u '+%V %u')"
         if [ $((10#${iso_week} % 2)) -eq 1 ]; then week_letter="a"; else week_letter="b"; fi
         night="${week_letter}-${WEEKDAYS[$((iso_weekday - 1))]}"
         tonight=""
+        tonight_path_and_count=""
         seen=" "
         while IFS= read -r roster_line || [ -n "${roster_line}" ]; do
           case "${roster_line}" in '' | \#*) continue ;; esac
@@ -6881,17 +6928,25 @@ periodics:
             [ -z "${line_model}" ] || roster_fail "${line_night} lane ${ROSTER_LANE}: skip takes nothing after it"
           else
             [ -n "${line_effort}" ] && [ -z "${line_rest}" ] || roster_fail "${line_night} lane ${ROSTER_LANE}: not 'night lane provider model effort' or 'night lane skip'"
-            # The providers the deploy serves on this path: gemini (the leased
-            # project's own key) and vertex_ai (the project's Workload Identity).
+            # The providers the deploy serves for these jobs: gemini (the leased
+            # project's own key), vertex_ai (the project's Workload Identity) and
+            # openai_compatible (a model of the inference servers).
             case "${line_provider}" in
-              gemini | vertex_ai) ;;
-              *) roster_fail "${line_night} lane ${ROSTER_LANE}: names a provider this job cannot serve (gemini or vertex_ai)" ;;
+              gemini | vertex_ai | "${PROVIDER_OPENAI_COMPATIBLE}") ;;
+              *) roster_fail "${line_night} lane ${ROSTER_LANE}: names a provider this job cannot serve (gemini, vertex_ai or openai_compatible)" ;;
             esac
             case "${line_effort}" in
               low | high) ;;
               *) roster_fail "${line_night} lane ${ROSTER_LANE}: names no effort (low or high)" ;;
             esac
-            [[ "${line_model}" =~ ${MODEL_FORM} ]] || roster_fail "${line_night} lane ${ROSTER_LANE}: names a model in an unexpected form"
+            # A model name under openai_compatible may hold upper case; a hosted model's is checked as before.
+            if [ "${line_provider}" = "${PROVIDER_OPENAI_COMPATIBLE}" ]; then line_model_form="${OPENAI_COMPATIBLE_MODEL_FORM}"; else line_model_form="${MODEL_FORM}"; fi
+            [[ "${line_model}" =~ ${line_model_form} ]] || roster_fail "${line_night} lane ${ROSTER_LANE}: names a model in an unexpected form"
+            if [ "${line_provider}" = "${PROVIDER_OPENAI_COMPATIBLE}" ]; then
+              line_path_and_count="$(path_and_count_of "${line_model}")" || roster_fail "${line_night} lane ${ROSTER_LANE}: its model's line in rotation.endpoints is not '<served name> <path> <cases at once>', or its model has two lines there"
+              [ -n "${line_path_and_count}" ] || roster_fail "${line_night} lane ${ROSTER_LANE}: its model has no line in rotation.endpoints (or the Secret has no such key)"
+              if [ "${line_night}" = "${night}" ]; then tonight_path_and_count="${line_path_and_count}"; fi
+            fi
           fi
           if [ "${line_night}" = "${night}" ]; then tonight="${roster_line}"; fi
         done < <(LC_ALL=C sed -e $'1s/^\xef\xbb\xbf//' -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' "${ROSTER_FILE}")
@@ -6909,6 +6964,11 @@ periodics:
         export MODEL_PROVIDER MODEL_DEFAULT_NAME
         export AGENT_MODEL_OVERRIDE="${MODEL_DEFAULT_NAME}"
         export EVAL_REASONING_EFFORT="${setup_effort}"
+        if [ "${MODEL_PROVIDER}" = "${PROVIDER_OPENAI_COMPATIBLE}" ]; then
+          # The path and the count that the check above read for tonight's line.
+          read -r ROSTER_MODEL_PATH ROSTER_CASES_AT_ONCE <<< "${tonight_path_and_count}"
+          [ -n "${ROSTER_MODEL_PATH}" ] && [ -n "${ROSTER_CASES_AT_ONCE}" ] || roster_fail "${night} lane ${ROSTER_LANE}: no path and count were kept for tonight's model"
+        fi
         # ─── End of the setup of the night ─────────────────────────────────
         # procps for pkill: cleanup() uses it to reap the heartbeat's
         # boskosctl child, and its `|| true` would swallow a missing binary.
@@ -6964,8 +7024,12 @@ periodics:
         # An earlier release read it.
         export EVAL_MODE_NEXT="1"
         # One run per case; the main nightly's parts run 6 cases at once.
+        # A model of the inference servers has its own count in
+        # rotation.endpoints, and the count is for each part. The eight
+        # parts start together, so the servers get up to eight times that
+        # count of cases at once.
         export EVAL_REPETITIONS="1"
-        export EVAL_TASK_PARALLELISM="6"
+        export EVAL_TASK_PARALLELISM="${ROSTER_CASES_AT_ONCE:-6}"
         # ─── Evidence store: not read ───────────────────────────────────────
         # EVAL_BASELINE_STORE is not set, as in post-kube-agents-eval-rc, so
         # no case is compared with a window recorded at another effort. The
@@ -7164,6 +7228,59 @@ periodics:
         # Clean up any leftover state if a previous job was hard-killed
         run_step ./hack/ci-teardown.sh || true
         run_step ./hack/ci-connection-test.sh
+        # ─── The route to the inference servers ─────────────────────────────
+        # On a night on the inference servers, the job reads the leased
+        # project's endpoint by name (it never makes one) and gives its
+        # address to hack/ci-deploy.sh in EVAL_OPENAI_COMPATIBLE_API_BASE
+        # and EVAL_OPENAI_COMPATIBLE_EGRESS_CIDRS. A project whose endpoint
+        # is missing, or is not in the status ENDPOINT_STATUS_WANTED, fails
+        # here, before the image build, and cleanup returns the lease: a
+        # night that went on would measure the route, not the model. The
+        # read runs under run_step, like every step, so a TERM or an INT
+        # during it starts cleanup without waiting for the read; cleanup
+        # ends the step's shell, and the gcloud process ends on its own.
+        # The read's answer goes to a file, and the redirection is inside
+        # the function that run_step starts: on the run_step call itself
+        # it would also take the output of a cleanup that a signal starts
+        # during the wait. A failed read is tried again, ENDPOINT_TRIES
+        # tries in all; gcloud's own error lines stay in the log.
+        if [ "${MODEL_PROVIDER}" = "${PROVIDER_OPENAI_COMPATIBLE}" ]; then
+          readonly ENDPOINT_NAME="eval-inference-psc"
+          readonly ENDPOINT_REGION="us-central1"
+          readonly ENDPOINT_STATUS_WANTED="ACCEPTED"
+          readonly ENDPOINT_TRIES=3
+          readonly ENDPOINT_PAUSE_SECONDS=30
+          endpoint_file="$(mktemp)"
+          read_endpoint() {
+            gcloud compute forwarding-rules describe "${ENDPOINT_NAME}" \
+              --project="${PROJECT_ID}" --region="${ENDPOINT_REGION}" --format='value(IPAddress,pscConnectionStatus)' > "${endpoint_file}"
+          }
+          endpoint_read_done=""
+          for endpoint_try in $(seq 1 "${ENDPOINT_TRIES}"); do
+            if run_step read_endpoint; then
+              endpoint_read_done="yes"
+              break
+            fi
+            if [ "${endpoint_try}" -lt "${ENDPOINT_TRIES}" ]; then run_step sleep "${ENDPOINT_PAUSE_SECONDS}"; fi
+          done
+          if [ -z "${endpoint_read_done}" ]; then
+            echo "ERROR: the read of the endpoint ${ENDPOINT_NAME} in ${ENDPOINT_REGION} of project ${PROJECT_ID} failed ${ENDPOINT_TRIES} times (gcloud's own error lines are above); tonight's setup needs the endpoint to reach the inference servers." >&2
+            exit 1
+          fi
+          read -r endpoint_address endpoint_status _ < "${endpoint_file}" || true
+          rm -f "${endpoint_file}"
+          if [[ ! "${endpoint_address}" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]]; then
+            echo "ERROR: the read of the endpoint ${ENDPOINT_NAME} in ${ENDPOINT_REGION} of project ${PROJECT_ID} gave no address; tonight's setup needs the endpoint to reach the inference servers." >&2
+            exit 1
+          fi
+          if [ "${endpoint_status}" != "${ENDPOINT_STATUS_WANTED}" ]; then
+            echo "ERROR: the endpoint ${ENDPOINT_NAME} in project ${PROJECT_ID} has ${endpoint_status:+the status }${endpoint_status:-no status}; tonight's setup needs the status ${ENDPOINT_STATUS_WANTED} to reach the inference servers." >&2
+            exit 1
+          fi
+          export EVAL_OPENAI_COMPATIBLE_API_BASE="http://${endpoint_address}${ROSTER_MODEL_PATH}"
+          export EVAL_OPENAI_COMPATIBLE_EGRESS_CIDRS="${endpoint_address}/32"
+          echo "=== Route to the inference servers: endpoint ${ENDPOINT_NAME} found in ${PROJECT_ID}, status ${ENDPOINT_STATUS_WANTED} ==="
+        fi
         run_step ./hack/ci-deploy.sh
         run_step ./hack/ci-eval-pr.sh
       resources:
@@ -7228,12 +7345,16 @@ periodics:
   # cases as eight parts (EVAL_NIGHTLY_PART); this is part main-b, and the
   # other seven ci-kube-agents-eval-model-rotation-lane1-* jobs run the other parts on the same
   # night's setup. The calendar is one key of a Secret read by no other
-  # job, so this block names no model. The scripts it runs print the
-  # night's model, and Deck serves the log of a job's pod to anyone. So
-  # the script sends only its first line to the pod's log, and every
-  # later line to job-log.txt in the run's artifacts. Another lane is
-  # another set of eight blocks with its own lane number and its own
-  # lines in the calendar.
+  # job. A second key of that Secret lists, for each model that a setup
+  # may name on the inference servers, its path and its count of cases
+  # at once (the script's comment on the calendar says what they are).
+  # So this block names no model. The scripts it runs print the night's
+  # model, and on a night on the inference servers the server's URL too,
+  # and Deck serves the log of a job's pod to anyone. So the script
+  # sends only its first line to the pod's log, and every later line to
+  # job-log.txt in the run's artifacts. Another lane is another set of
+  # eight blocks with its own lane number and its own lines in the
+  # calendar.
   #
   # What it grades: main as the main nightly took it that night. The main
   # nightly's parts start at 00:00 UTC and each checks out main's head; this
@@ -7277,7 +7398,10 @@ periodics:
     # down (45 to 60 min with the lease tries); the cases at one run take
     # about a third of theirs, and about 2.1 times that at high effort
     # (measured once, one model): about 3 h 50 min to 4 h 10 min for the
-    # longest part, inside this limit.
+    # longest part, inside this limit. All of these times come from hosted
+    # models. No part has been timed on the inference servers: a night
+    # there runs its own count of cases at once (rotation.endpoints), and
+    # a part may reach this limit with some of its cases not run.
     timeout: 360m
     grace_period: 5m
     # Logs and artifacts go to the bucket kube-agents owns for the runs of
@@ -7375,21 +7499,61 @@ periodics:
         # line is checked here, before any download or lease, so a typo on
         # another night stops the first night after the edit. Messages name
         # nights, never models.
+        #
+        # A setup with the provider openai_compatible runs on a model of the
+        # inference servers, not of a hosted API. The job finds the route to the
+        # servers after the lease. The model must have one line in
+        # rotation.endpoints, a second key of the same Secret:
+        #   <served name> <path> <cases at once>
+        # The served name is the model's name on the servers; the calendar
+        # line's model must equal it letter for letter. The path is the base
+        # path that an OpenAI client is given for the model, with its /v1; the
+        # job checks the path's form, not the /v1. The count, 1 to 9, is for
+        # each part: the eight parts start together, so the servers get up to
+        # eight times that count of cases at once (eight cases with a count of
+        # 1), and one case can hold several model requests at once. The effort
+        # goes to the server as written; what it does there depends on the
+        # model. rotation.endpoints is read only when a lane 1 line names
+        # this provider, and such a line is checked on every night like any
+        # other: one whose model has no line there, has two lines, or has a
+        # line of another form stops every night.
         readonly ROSTER_FILE="/etc/eval-rotation/rotation.roster"
         readonly ROSTER_LANE="1"
         readonly NIGHT_FORM='^[ab]-(mon|tue|wed|thu|fri|sat|sun)$'
         readonly LANE_FORM='^[1-9]$'
         readonly MODEL_FORM='^[a-z0-9][a-z0-9._/-]{0,63}$'
+        readonly OPENAI_COMPATIBLE_MODEL_FORM='^[A-Za-z0-9][A-Za-z0-9._/-]{0,63}$'
+        readonly MODEL_LINES_FILE="/etc/eval-rotation/rotation.endpoints"
+        readonly PROVIDER_OPENAI_COMPATIBLE="openai_compatible"
+        readonly MODEL_PATH_FORM='^(/[A-Za-z0-9._-]+)+$'
+        readonly CASES_AT_ONCE_FORM='^[1-9]$'
         readonly WEEKDAYS=(mon tue wed thu fri sat sun)
         roster_fail() {
           echo "ERROR: kube-agents-eval-rotation: rotation.roster: $*" >&2
           exit 1
         }
         [ -r "${ROSTER_FILE}" ] || roster_fail "missing (the Secret or its key is not there)"
+        # Prints "<path> <cases at once>" for a model of the servers; nothing when
+        # rotation.endpoints has no line for it or the key is not there. Fails
+        # when the model's line is of another form or the model has two lines.
+        # Lines of other models are not checked.
+        path_and_count_of() {
+          local model="$1" name path cases rest found=""
+          [ -r "${MODEL_LINES_FILE}" ] || return 0
+          while read -r name path cases rest || [ -n "${name}" ]; do
+            case "${name}" in '' | \#*) continue ;; esac
+            [ "${name}" = "${model}" ] || continue
+            [ -z "${found}" ] || return 1
+            [[ "${path}" =~ ${MODEL_PATH_FORM} ]] && [[ "${cases}" =~ ${CASES_AT_ONCE_FORM} ]] && [ -z "${rest}" ] || return 1
+            found="${path} ${cases}"
+          done < <(LC_ALL=C sed -e $'1s/^\xef\xbb\xbf//' -e 's/[[:space:]]*$//' "${MODEL_LINES_FILE}")
+          [ -z "${found}" ] || echo "${found}"
+        }
         read -r iso_week iso_weekday <<< "$(date -u '+%V %u')"
         if [ $((10#${iso_week} % 2)) -eq 1 ]; then week_letter="a"; else week_letter="b"; fi
         night="${week_letter}-${WEEKDAYS[$((iso_weekday - 1))]}"
         tonight=""
+        tonight_path_and_count=""
         seen=" "
         while IFS= read -r roster_line || [ -n "${roster_line}" ]; do
           case "${roster_line}" in '' | \#*) continue ;; esac
@@ -7403,17 +7567,25 @@ periodics:
             [ -z "${line_model}" ] || roster_fail "${line_night} lane ${ROSTER_LANE}: skip takes nothing after it"
           else
             [ -n "${line_effort}" ] && [ -z "${line_rest}" ] || roster_fail "${line_night} lane ${ROSTER_LANE}: not 'night lane provider model effort' or 'night lane skip'"
-            # The providers the deploy serves on this path: gemini (the leased
-            # project's own key) and vertex_ai (the project's Workload Identity).
+            # The providers the deploy serves for these jobs: gemini (the leased
+            # project's own key), vertex_ai (the project's Workload Identity) and
+            # openai_compatible (a model of the inference servers).
             case "${line_provider}" in
-              gemini | vertex_ai) ;;
-              *) roster_fail "${line_night} lane ${ROSTER_LANE}: names a provider this job cannot serve (gemini or vertex_ai)" ;;
+              gemini | vertex_ai | "${PROVIDER_OPENAI_COMPATIBLE}") ;;
+              *) roster_fail "${line_night} lane ${ROSTER_LANE}: names a provider this job cannot serve (gemini, vertex_ai or openai_compatible)" ;;
             esac
             case "${line_effort}" in
               low | high) ;;
               *) roster_fail "${line_night} lane ${ROSTER_LANE}: names no effort (low or high)" ;;
             esac
-            [[ "${line_model}" =~ ${MODEL_FORM} ]] || roster_fail "${line_night} lane ${ROSTER_LANE}: names a model in an unexpected form"
+            # A model name under openai_compatible may hold upper case; a hosted model's is checked as before.
+            if [ "${line_provider}" = "${PROVIDER_OPENAI_COMPATIBLE}" ]; then line_model_form="${OPENAI_COMPATIBLE_MODEL_FORM}"; else line_model_form="${MODEL_FORM}"; fi
+            [[ "${line_model}" =~ ${line_model_form} ]] || roster_fail "${line_night} lane ${ROSTER_LANE}: names a model in an unexpected form"
+            if [ "${line_provider}" = "${PROVIDER_OPENAI_COMPATIBLE}" ]; then
+              line_path_and_count="$(path_and_count_of "${line_model}")" || roster_fail "${line_night} lane ${ROSTER_LANE}: its model's line in rotation.endpoints is not '<served name> <path> <cases at once>', or its model has two lines there"
+              [ -n "${line_path_and_count}" ] || roster_fail "${line_night} lane ${ROSTER_LANE}: its model has no line in rotation.endpoints (or the Secret has no such key)"
+              if [ "${line_night}" = "${night}" ]; then tonight_path_and_count="${line_path_and_count}"; fi
+            fi
           fi
           if [ "${line_night}" = "${night}" ]; then tonight="${roster_line}"; fi
         done < <(LC_ALL=C sed -e $'1s/^\xef\xbb\xbf//' -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' "${ROSTER_FILE}")
@@ -7431,6 +7603,11 @@ periodics:
         export MODEL_PROVIDER MODEL_DEFAULT_NAME
         export AGENT_MODEL_OVERRIDE="${MODEL_DEFAULT_NAME}"
         export EVAL_REASONING_EFFORT="${setup_effort}"
+        if [ "${MODEL_PROVIDER}" = "${PROVIDER_OPENAI_COMPATIBLE}" ]; then
+          # The path and the count that the check above read for tonight's line.
+          read -r ROSTER_MODEL_PATH ROSTER_CASES_AT_ONCE <<< "${tonight_path_and_count}"
+          [ -n "${ROSTER_MODEL_PATH}" ] && [ -n "${ROSTER_CASES_AT_ONCE}" ] || roster_fail "${night} lane ${ROSTER_LANE}: no path and count were kept for tonight's model"
+        fi
         # ─── End of the setup of the night ─────────────────────────────────
         # procps for pkill: cleanup() uses it to reap the heartbeat's
         # boskosctl child, and its `|| true` would swallow a missing binary.
@@ -7486,8 +7663,12 @@ periodics:
         # An earlier release read it.
         export EVAL_MODE_NEXT="1"
         # One run per case; the main nightly's parts run 6 cases at once.
+        # A model of the inference servers has its own count in
+        # rotation.endpoints, and the count is for each part. The eight
+        # parts start together, so the servers get up to eight times that
+        # count of cases at once.
         export EVAL_REPETITIONS="1"
-        export EVAL_TASK_PARALLELISM="6"
+        export EVAL_TASK_PARALLELISM="${ROSTER_CASES_AT_ONCE:-6}"
         # ─── Evidence store: not read ───────────────────────────────────────
         # EVAL_BASELINE_STORE is not set, as in post-kube-agents-eval-rc, so
         # no case is compared with a window recorded at another effort. The
@@ -7686,6 +7867,59 @@ periodics:
         # Clean up any leftover state if a previous job was hard-killed
         run_step ./hack/ci-teardown.sh || true
         run_step ./hack/ci-connection-test.sh
+        # ─── The route to the inference servers ─────────────────────────────
+        # On a night on the inference servers, the job reads the leased
+        # project's endpoint by name (it never makes one) and gives its
+        # address to hack/ci-deploy.sh in EVAL_OPENAI_COMPATIBLE_API_BASE
+        # and EVAL_OPENAI_COMPATIBLE_EGRESS_CIDRS. A project whose endpoint
+        # is missing, or is not in the status ENDPOINT_STATUS_WANTED, fails
+        # here, before the image build, and cleanup returns the lease: a
+        # night that went on would measure the route, not the model. The
+        # read runs under run_step, like every step, so a TERM or an INT
+        # during it starts cleanup without waiting for the read; cleanup
+        # ends the step's shell, and the gcloud process ends on its own.
+        # The read's answer goes to a file, and the redirection is inside
+        # the function that run_step starts: on the run_step call itself
+        # it would also take the output of a cleanup that a signal starts
+        # during the wait. A failed read is tried again, ENDPOINT_TRIES
+        # tries in all; gcloud's own error lines stay in the log.
+        if [ "${MODEL_PROVIDER}" = "${PROVIDER_OPENAI_COMPATIBLE}" ]; then
+          readonly ENDPOINT_NAME="eval-inference-psc"
+          readonly ENDPOINT_REGION="us-central1"
+          readonly ENDPOINT_STATUS_WANTED="ACCEPTED"
+          readonly ENDPOINT_TRIES=3
+          readonly ENDPOINT_PAUSE_SECONDS=30
+          endpoint_file="$(mktemp)"
+          read_endpoint() {
+            gcloud compute forwarding-rules describe "${ENDPOINT_NAME}" \
+              --project="${PROJECT_ID}" --region="${ENDPOINT_REGION}" --format='value(IPAddress,pscConnectionStatus)' > "${endpoint_file}"
+          }
+          endpoint_read_done=""
+          for endpoint_try in $(seq 1 "${ENDPOINT_TRIES}"); do
+            if run_step read_endpoint; then
+              endpoint_read_done="yes"
+              break
+            fi
+            if [ "${endpoint_try}" -lt "${ENDPOINT_TRIES}" ]; then run_step sleep "${ENDPOINT_PAUSE_SECONDS}"; fi
+          done
+          if [ -z "${endpoint_read_done}" ]; then
+            echo "ERROR: the read of the endpoint ${ENDPOINT_NAME} in ${ENDPOINT_REGION} of project ${PROJECT_ID} failed ${ENDPOINT_TRIES} times (gcloud's own error lines are above); tonight's setup needs the endpoint to reach the inference servers." >&2
+            exit 1
+          fi
+          read -r endpoint_address endpoint_status _ < "${endpoint_file}" || true
+          rm -f "${endpoint_file}"
+          if [[ ! "${endpoint_address}" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]]; then
+            echo "ERROR: the read of the endpoint ${ENDPOINT_NAME} in ${ENDPOINT_REGION} of project ${PROJECT_ID} gave no address; tonight's setup needs the endpoint to reach the inference servers." >&2
+            exit 1
+          fi
+          if [ "${endpoint_status}" != "${ENDPOINT_STATUS_WANTED}" ]; then
+            echo "ERROR: the endpoint ${ENDPOINT_NAME} in project ${PROJECT_ID} has ${endpoint_status:+the status }${endpoint_status:-no status}; tonight's setup needs the status ${ENDPOINT_STATUS_WANTED} to reach the inference servers." >&2
+            exit 1
+          fi
+          export EVAL_OPENAI_COMPATIBLE_API_BASE="http://${endpoint_address}${ROSTER_MODEL_PATH}"
+          export EVAL_OPENAI_COMPATIBLE_EGRESS_CIDRS="${endpoint_address}/32"
+          echo "=== Route to the inference servers: endpoint ${ENDPOINT_NAME} found in ${PROJECT_ID}, status ${ENDPOINT_STATUS_WANTED} ==="
+        fi
         run_step ./hack/ci-deploy.sh
         run_step ./hack/ci-eval-pr.sh
       resources:
@@ -7750,12 +7984,16 @@ periodics:
   # cases as eight parts (EVAL_NIGHTLY_PART); this is part main-c, and the
   # other seven ci-kube-agents-eval-model-rotation-lane1-* jobs run the other parts on the same
   # night's setup. The calendar is one key of a Secret read by no other
-  # job, so this block names no model. The scripts it runs print the
-  # night's model, and Deck serves the log of a job's pod to anyone. So
-  # the script sends only its first line to the pod's log, and every
-  # later line to job-log.txt in the run's artifacts. Another lane is
-  # another set of eight blocks with its own lane number and its own
-  # lines in the calendar.
+  # job. A second key of that Secret lists, for each model that a setup
+  # may name on the inference servers, its path and its count of cases
+  # at once (the script's comment on the calendar says what they are).
+  # So this block names no model. The scripts it runs print the night's
+  # model, and on a night on the inference servers the server's URL too,
+  # and Deck serves the log of a job's pod to anyone. So the script
+  # sends only its first line to the pod's log, and every later line to
+  # job-log.txt in the run's artifacts. Another lane is another set of
+  # eight blocks with its own lane number and its own lines in the
+  # calendar.
   #
   # What it grades: main as the main nightly took it that night. The main
   # nightly's parts start at 00:00 UTC and each checks out main's head; this
@@ -7799,7 +8037,10 @@ periodics:
     # down (45 to 60 min with the lease tries); the cases at one run take
     # about a third of theirs, and about 2.1 times that at high effort
     # (measured once, one model): about 3 h 50 min to 4 h 10 min for the
-    # longest part, inside this limit.
+    # longest part, inside this limit. All of these times come from hosted
+    # models. No part has been timed on the inference servers: a night
+    # there runs its own count of cases at once (rotation.endpoints), and
+    # a part may reach this limit with some of its cases not run.
     timeout: 360m
     grace_period: 5m
     # Logs and artifacts go to the bucket kube-agents owns for the runs of
@@ -7897,21 +8138,61 @@ periodics:
         # line is checked here, before any download or lease, so a typo on
         # another night stops the first night after the edit. Messages name
         # nights, never models.
+        #
+        # A setup with the provider openai_compatible runs on a model of the
+        # inference servers, not of a hosted API. The job finds the route to the
+        # servers after the lease. The model must have one line in
+        # rotation.endpoints, a second key of the same Secret:
+        #   <served name> <path> <cases at once>
+        # The served name is the model's name on the servers; the calendar
+        # line's model must equal it letter for letter. The path is the base
+        # path that an OpenAI client is given for the model, with its /v1; the
+        # job checks the path's form, not the /v1. The count, 1 to 9, is for
+        # each part: the eight parts start together, so the servers get up to
+        # eight times that count of cases at once (eight cases with a count of
+        # 1), and one case can hold several model requests at once. The effort
+        # goes to the server as written; what it does there depends on the
+        # model. rotation.endpoints is read only when a lane 1 line names
+        # this provider, and such a line is checked on every night like any
+        # other: one whose model has no line there, has two lines, or has a
+        # line of another form stops every night.
         readonly ROSTER_FILE="/etc/eval-rotation/rotation.roster"
         readonly ROSTER_LANE="1"
         readonly NIGHT_FORM='^[ab]-(mon|tue|wed|thu|fri|sat|sun)$'
         readonly LANE_FORM='^[1-9]$'
         readonly MODEL_FORM='^[a-z0-9][a-z0-9._/-]{0,63}$'
+        readonly OPENAI_COMPATIBLE_MODEL_FORM='^[A-Za-z0-9][A-Za-z0-9._/-]{0,63}$'
+        readonly MODEL_LINES_FILE="/etc/eval-rotation/rotation.endpoints"
+        readonly PROVIDER_OPENAI_COMPATIBLE="openai_compatible"
+        readonly MODEL_PATH_FORM='^(/[A-Za-z0-9._-]+)+$'
+        readonly CASES_AT_ONCE_FORM='^[1-9]$'
         readonly WEEKDAYS=(mon tue wed thu fri sat sun)
         roster_fail() {
           echo "ERROR: kube-agents-eval-rotation: rotation.roster: $*" >&2
           exit 1
         }
         [ -r "${ROSTER_FILE}" ] || roster_fail "missing (the Secret or its key is not there)"
+        # Prints "<path> <cases at once>" for a model of the servers; nothing when
+        # rotation.endpoints has no line for it or the key is not there. Fails
+        # when the model's line is of another form or the model has two lines.
+        # Lines of other models are not checked.
+        path_and_count_of() {
+          local model="$1" name path cases rest found=""
+          [ -r "${MODEL_LINES_FILE}" ] || return 0
+          while read -r name path cases rest || [ -n "${name}" ]; do
+            case "${name}" in '' | \#*) continue ;; esac
+            [ "${name}" = "${model}" ] || continue
+            [ -z "${found}" ] || return 1
+            [[ "${path}" =~ ${MODEL_PATH_FORM} ]] && [[ "${cases}" =~ ${CASES_AT_ONCE_FORM} ]] && [ -z "${rest}" ] || return 1
+            found="${path} ${cases}"
+          done < <(LC_ALL=C sed -e $'1s/^\xef\xbb\xbf//' -e 's/[[:space:]]*$//' "${MODEL_LINES_FILE}")
+          [ -z "${found}" ] || echo "${found}"
+        }
         read -r iso_week iso_weekday <<< "$(date -u '+%V %u')"
         if [ $((10#${iso_week} % 2)) -eq 1 ]; then week_letter="a"; else week_letter="b"; fi
         night="${week_letter}-${WEEKDAYS[$((iso_weekday - 1))]}"
         tonight=""
+        tonight_path_and_count=""
         seen=" "
         while IFS= read -r roster_line || [ -n "${roster_line}" ]; do
           case "${roster_line}" in '' | \#*) continue ;; esac
@@ -7925,17 +8206,25 @@ periodics:
             [ -z "${line_model}" ] || roster_fail "${line_night} lane ${ROSTER_LANE}: skip takes nothing after it"
           else
             [ -n "${line_effort}" ] && [ -z "${line_rest}" ] || roster_fail "${line_night} lane ${ROSTER_LANE}: not 'night lane provider model effort' or 'night lane skip'"
-            # The providers the deploy serves on this path: gemini (the leased
-            # project's own key) and vertex_ai (the project's Workload Identity).
+            # The providers the deploy serves for these jobs: gemini (the leased
+            # project's own key), vertex_ai (the project's Workload Identity) and
+            # openai_compatible (a model of the inference servers).
             case "${line_provider}" in
-              gemini | vertex_ai) ;;
-              *) roster_fail "${line_night} lane ${ROSTER_LANE}: names a provider this job cannot serve (gemini or vertex_ai)" ;;
+              gemini | vertex_ai | "${PROVIDER_OPENAI_COMPATIBLE}") ;;
+              *) roster_fail "${line_night} lane ${ROSTER_LANE}: names a provider this job cannot serve (gemini, vertex_ai or openai_compatible)" ;;
             esac
             case "${line_effort}" in
               low | high) ;;
               *) roster_fail "${line_night} lane ${ROSTER_LANE}: names no effort (low or high)" ;;
             esac
-            [[ "${line_model}" =~ ${MODEL_FORM} ]] || roster_fail "${line_night} lane ${ROSTER_LANE}: names a model in an unexpected form"
+            # A model name under openai_compatible may hold upper case; a hosted model's is checked as before.
+            if [ "${line_provider}" = "${PROVIDER_OPENAI_COMPATIBLE}" ]; then line_model_form="${OPENAI_COMPATIBLE_MODEL_FORM}"; else line_model_form="${MODEL_FORM}"; fi
+            [[ "${line_model}" =~ ${line_model_form} ]] || roster_fail "${line_night} lane ${ROSTER_LANE}: names a model in an unexpected form"
+            if [ "${line_provider}" = "${PROVIDER_OPENAI_COMPATIBLE}" ]; then
+              line_path_and_count="$(path_and_count_of "${line_model}")" || roster_fail "${line_night} lane ${ROSTER_LANE}: its model's line in rotation.endpoints is not '<served name> <path> <cases at once>', or its model has two lines there"
+              [ -n "${line_path_and_count}" ] || roster_fail "${line_night} lane ${ROSTER_LANE}: its model has no line in rotation.endpoints (or the Secret has no such key)"
+              if [ "${line_night}" = "${night}" ]; then tonight_path_and_count="${line_path_and_count}"; fi
+            fi
           fi
           if [ "${line_night}" = "${night}" ]; then tonight="${roster_line}"; fi
         done < <(LC_ALL=C sed -e $'1s/^\xef\xbb\xbf//' -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' "${ROSTER_FILE}")
@@ -7953,6 +8242,11 @@ periodics:
         export MODEL_PROVIDER MODEL_DEFAULT_NAME
         export AGENT_MODEL_OVERRIDE="${MODEL_DEFAULT_NAME}"
         export EVAL_REASONING_EFFORT="${setup_effort}"
+        if [ "${MODEL_PROVIDER}" = "${PROVIDER_OPENAI_COMPATIBLE}" ]; then
+          # The path and the count that the check above read for tonight's line.
+          read -r ROSTER_MODEL_PATH ROSTER_CASES_AT_ONCE <<< "${tonight_path_and_count}"
+          [ -n "${ROSTER_MODEL_PATH}" ] && [ -n "${ROSTER_CASES_AT_ONCE}" ] || roster_fail "${night} lane ${ROSTER_LANE}: no path and count were kept for tonight's model"
+        fi
         # ─── End of the setup of the night ─────────────────────────────────
         # procps for pkill: cleanup() uses it to reap the heartbeat's
         # boskosctl child, and its `|| true` would swallow a missing binary.
@@ -8008,8 +8302,12 @@ periodics:
         # An earlier release read it.
         export EVAL_MODE_NEXT="1"
         # One run per case; the main nightly's parts run 6 cases at once.
+        # A model of the inference servers has its own count in
+        # rotation.endpoints, and the count is for each part. The eight
+        # parts start together, so the servers get up to eight times that
+        # count of cases at once.
         export EVAL_REPETITIONS="1"
-        export EVAL_TASK_PARALLELISM="6"
+        export EVAL_TASK_PARALLELISM="${ROSTER_CASES_AT_ONCE:-6}"
         # ─── Evidence store: not read ───────────────────────────────────────
         # EVAL_BASELINE_STORE is not set, as in post-kube-agents-eval-rc, so
         # no case is compared with a window recorded at another effort. The
@@ -8208,6 +8506,59 @@ periodics:
         # Clean up any leftover state if a previous job was hard-killed
         run_step ./hack/ci-teardown.sh || true
         run_step ./hack/ci-connection-test.sh
+        # ─── The route to the inference servers ─────────────────────────────
+        # On a night on the inference servers, the job reads the leased
+        # project's endpoint by name (it never makes one) and gives its
+        # address to hack/ci-deploy.sh in EVAL_OPENAI_COMPATIBLE_API_BASE
+        # and EVAL_OPENAI_COMPATIBLE_EGRESS_CIDRS. A project whose endpoint
+        # is missing, or is not in the status ENDPOINT_STATUS_WANTED, fails
+        # here, before the image build, and cleanup returns the lease: a
+        # night that went on would measure the route, not the model. The
+        # read runs under run_step, like every step, so a TERM or an INT
+        # during it starts cleanup without waiting for the read; cleanup
+        # ends the step's shell, and the gcloud process ends on its own.
+        # The read's answer goes to a file, and the redirection is inside
+        # the function that run_step starts: on the run_step call itself
+        # it would also take the output of a cleanup that a signal starts
+        # during the wait. A failed read is tried again, ENDPOINT_TRIES
+        # tries in all; gcloud's own error lines stay in the log.
+        if [ "${MODEL_PROVIDER}" = "${PROVIDER_OPENAI_COMPATIBLE}" ]; then
+          readonly ENDPOINT_NAME="eval-inference-psc"
+          readonly ENDPOINT_REGION="us-central1"
+          readonly ENDPOINT_STATUS_WANTED="ACCEPTED"
+          readonly ENDPOINT_TRIES=3
+          readonly ENDPOINT_PAUSE_SECONDS=30
+          endpoint_file="$(mktemp)"
+          read_endpoint() {
+            gcloud compute forwarding-rules describe "${ENDPOINT_NAME}" \
+              --project="${PROJECT_ID}" --region="${ENDPOINT_REGION}" --format='value(IPAddress,pscConnectionStatus)' > "${endpoint_file}"
+          }
+          endpoint_read_done=""
+          for endpoint_try in $(seq 1 "${ENDPOINT_TRIES}"); do
+            if run_step read_endpoint; then
+              endpoint_read_done="yes"
+              break
+            fi
+            if [ "${endpoint_try}" -lt "${ENDPOINT_TRIES}" ]; then run_step sleep "${ENDPOINT_PAUSE_SECONDS}"; fi
+          done
+          if [ -z "${endpoint_read_done}" ]; then
+            echo "ERROR: the read of the endpoint ${ENDPOINT_NAME} in ${ENDPOINT_REGION} of project ${PROJECT_ID} failed ${ENDPOINT_TRIES} times (gcloud's own error lines are above); tonight's setup needs the endpoint to reach the inference servers." >&2
+            exit 1
+          fi
+          read -r endpoint_address endpoint_status _ < "${endpoint_file}" || true
+          rm -f "${endpoint_file}"
+          if [[ ! "${endpoint_address}" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]]; then
+            echo "ERROR: the read of the endpoint ${ENDPOINT_NAME} in ${ENDPOINT_REGION} of project ${PROJECT_ID} gave no address; tonight's setup needs the endpoint to reach the inference servers." >&2
+            exit 1
+          fi
+          if [ "${endpoint_status}" != "${ENDPOINT_STATUS_WANTED}" ]; then
+            echo "ERROR: the endpoint ${ENDPOINT_NAME} in project ${PROJECT_ID} has ${endpoint_status:+the status }${endpoint_status:-no status}; tonight's setup needs the status ${ENDPOINT_STATUS_WANTED} to reach the inference servers." >&2
+            exit 1
+          fi
+          export EVAL_OPENAI_COMPATIBLE_API_BASE="http://${endpoint_address}${ROSTER_MODEL_PATH}"
+          export EVAL_OPENAI_COMPATIBLE_EGRESS_CIDRS="${endpoint_address}/32"
+          echo "=== Route to the inference servers: endpoint ${ENDPOINT_NAME} found in ${PROJECT_ID}, status ${ENDPOINT_STATUS_WANTED} ==="
+        fi
         run_step ./hack/ci-deploy.sh
         run_step ./hack/ci-eval-pr.sh
       resources:
@@ -8272,12 +8623,16 @@ periodics:
   # cases as eight parts (EVAL_NIGHTLY_PART); this is part main-d, and the
   # other seven ci-kube-agents-eval-model-rotation-lane1-* jobs run the other parts on the same
   # night's setup. The calendar is one key of a Secret read by no other
-  # job, so this block names no model. The scripts it runs print the
-  # night's model, and Deck serves the log of a job's pod to anyone. So
-  # the script sends only its first line to the pod's log, and every
-  # later line to job-log.txt in the run's artifacts. Another lane is
-  # another set of eight blocks with its own lane number and its own
-  # lines in the calendar.
+  # job. A second key of that Secret lists, for each model that a setup
+  # may name on the inference servers, its path and its count of cases
+  # at once (the script's comment on the calendar says what they are).
+  # So this block names no model. The scripts it runs print the night's
+  # model, and on a night on the inference servers the server's URL too,
+  # and Deck serves the log of a job's pod to anyone. So the script
+  # sends only its first line to the pod's log, and every later line to
+  # job-log.txt in the run's artifacts. Another lane is another set of
+  # eight blocks with its own lane number and its own lines in the
+  # calendar.
   #
   # What it grades: main as the main nightly took it that night. The main
   # nightly's parts start at 00:00 UTC and each checks out main's head; this
@@ -8321,7 +8676,10 @@ periodics:
     # down (45 to 60 min with the lease tries); the cases at one run take
     # about a third of theirs, and about 2.1 times that at high effort
     # (measured once, one model): about 3 h 50 min to 4 h 10 min for the
-    # longest part, inside this limit.
+    # longest part, inside this limit. All of these times come from hosted
+    # models. No part has been timed on the inference servers: a night
+    # there runs its own count of cases at once (rotation.endpoints), and
+    # a part may reach this limit with some of its cases not run.
     timeout: 360m
     grace_period: 5m
     # Logs and artifacts go to the bucket kube-agents owns for the runs of
@@ -8419,21 +8777,61 @@ periodics:
         # line is checked here, before any download or lease, so a typo on
         # another night stops the first night after the edit. Messages name
         # nights, never models.
+        #
+        # A setup with the provider openai_compatible runs on a model of the
+        # inference servers, not of a hosted API. The job finds the route to the
+        # servers after the lease. The model must have one line in
+        # rotation.endpoints, a second key of the same Secret:
+        #   <served name> <path> <cases at once>
+        # The served name is the model's name on the servers; the calendar
+        # line's model must equal it letter for letter. The path is the base
+        # path that an OpenAI client is given for the model, with its /v1; the
+        # job checks the path's form, not the /v1. The count, 1 to 9, is for
+        # each part: the eight parts start together, so the servers get up to
+        # eight times that count of cases at once (eight cases with a count of
+        # 1), and one case can hold several model requests at once. The effort
+        # goes to the server as written; what it does there depends on the
+        # model. rotation.endpoints is read only when a lane 1 line names
+        # this provider, and such a line is checked on every night like any
+        # other: one whose model has no line there, has two lines, or has a
+        # line of another form stops every night.
         readonly ROSTER_FILE="/etc/eval-rotation/rotation.roster"
         readonly ROSTER_LANE="1"
         readonly NIGHT_FORM='^[ab]-(mon|tue|wed|thu|fri|sat|sun)$'
         readonly LANE_FORM='^[1-9]$'
         readonly MODEL_FORM='^[a-z0-9][a-z0-9._/-]{0,63}$'
+        readonly OPENAI_COMPATIBLE_MODEL_FORM='^[A-Za-z0-9][A-Za-z0-9._/-]{0,63}$'
+        readonly MODEL_LINES_FILE="/etc/eval-rotation/rotation.endpoints"
+        readonly PROVIDER_OPENAI_COMPATIBLE="openai_compatible"
+        readonly MODEL_PATH_FORM='^(/[A-Za-z0-9._-]+)+$'
+        readonly CASES_AT_ONCE_FORM='^[1-9]$'
         readonly WEEKDAYS=(mon tue wed thu fri sat sun)
         roster_fail() {
           echo "ERROR: kube-agents-eval-rotation: rotation.roster: $*" >&2
           exit 1
         }
         [ -r "${ROSTER_FILE}" ] || roster_fail "missing (the Secret or its key is not there)"
+        # Prints "<path> <cases at once>" for a model of the servers; nothing when
+        # rotation.endpoints has no line for it or the key is not there. Fails
+        # when the model's line is of another form or the model has two lines.
+        # Lines of other models are not checked.
+        path_and_count_of() {
+          local model="$1" name path cases rest found=""
+          [ -r "${MODEL_LINES_FILE}" ] || return 0
+          while read -r name path cases rest || [ -n "${name}" ]; do
+            case "${name}" in '' | \#*) continue ;; esac
+            [ "${name}" = "${model}" ] || continue
+            [ -z "${found}" ] || return 1
+            [[ "${path}" =~ ${MODEL_PATH_FORM} ]] && [[ "${cases}" =~ ${CASES_AT_ONCE_FORM} ]] && [ -z "${rest}" ] || return 1
+            found="${path} ${cases}"
+          done < <(LC_ALL=C sed -e $'1s/^\xef\xbb\xbf//' -e 's/[[:space:]]*$//' "${MODEL_LINES_FILE}")
+          [ -z "${found}" ] || echo "${found}"
+        }
         read -r iso_week iso_weekday <<< "$(date -u '+%V %u')"
         if [ $((10#${iso_week} % 2)) -eq 1 ]; then week_letter="a"; else week_letter="b"; fi
         night="${week_letter}-${WEEKDAYS[$((iso_weekday - 1))]}"
         tonight=""
+        tonight_path_and_count=""
         seen=" "
         while IFS= read -r roster_line || [ -n "${roster_line}" ]; do
           case "${roster_line}" in '' | \#*) continue ;; esac
@@ -8447,17 +8845,25 @@ periodics:
             [ -z "${line_model}" ] || roster_fail "${line_night} lane ${ROSTER_LANE}: skip takes nothing after it"
           else
             [ -n "${line_effort}" ] && [ -z "${line_rest}" ] || roster_fail "${line_night} lane ${ROSTER_LANE}: not 'night lane provider model effort' or 'night lane skip'"
-            # The providers the deploy serves on this path: gemini (the leased
-            # project's own key) and vertex_ai (the project's Workload Identity).
+            # The providers the deploy serves for these jobs: gemini (the leased
+            # project's own key), vertex_ai (the project's Workload Identity) and
+            # openai_compatible (a model of the inference servers).
             case "${line_provider}" in
-              gemini | vertex_ai) ;;
-              *) roster_fail "${line_night} lane ${ROSTER_LANE}: names a provider this job cannot serve (gemini or vertex_ai)" ;;
+              gemini | vertex_ai | "${PROVIDER_OPENAI_COMPATIBLE}") ;;
+              *) roster_fail "${line_night} lane ${ROSTER_LANE}: names a provider this job cannot serve (gemini, vertex_ai or openai_compatible)" ;;
             esac
             case "${line_effort}" in
               low | high) ;;
               *) roster_fail "${line_night} lane ${ROSTER_LANE}: names no effort (low or high)" ;;
             esac
-            [[ "${line_model}" =~ ${MODEL_FORM} ]] || roster_fail "${line_night} lane ${ROSTER_LANE}: names a model in an unexpected form"
+            # A model name under openai_compatible may hold upper case; a hosted model's is checked as before.
+            if [ "${line_provider}" = "${PROVIDER_OPENAI_COMPATIBLE}" ]; then line_model_form="${OPENAI_COMPATIBLE_MODEL_FORM}"; else line_model_form="${MODEL_FORM}"; fi
+            [[ "${line_model}" =~ ${line_model_form} ]] || roster_fail "${line_night} lane ${ROSTER_LANE}: names a model in an unexpected form"
+            if [ "${line_provider}" = "${PROVIDER_OPENAI_COMPATIBLE}" ]; then
+              line_path_and_count="$(path_and_count_of "${line_model}")" || roster_fail "${line_night} lane ${ROSTER_LANE}: its model's line in rotation.endpoints is not '<served name> <path> <cases at once>', or its model has two lines there"
+              [ -n "${line_path_and_count}" ] || roster_fail "${line_night} lane ${ROSTER_LANE}: its model has no line in rotation.endpoints (or the Secret has no such key)"
+              if [ "${line_night}" = "${night}" ]; then tonight_path_and_count="${line_path_and_count}"; fi
+            fi
           fi
           if [ "${line_night}" = "${night}" ]; then tonight="${roster_line}"; fi
         done < <(LC_ALL=C sed -e $'1s/^\xef\xbb\xbf//' -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' "${ROSTER_FILE}")
@@ -8475,6 +8881,11 @@ periodics:
         export MODEL_PROVIDER MODEL_DEFAULT_NAME
         export AGENT_MODEL_OVERRIDE="${MODEL_DEFAULT_NAME}"
         export EVAL_REASONING_EFFORT="${setup_effort}"
+        if [ "${MODEL_PROVIDER}" = "${PROVIDER_OPENAI_COMPATIBLE}" ]; then
+          # The path and the count that the check above read for tonight's line.
+          read -r ROSTER_MODEL_PATH ROSTER_CASES_AT_ONCE <<< "${tonight_path_and_count}"
+          [ -n "${ROSTER_MODEL_PATH}" ] && [ -n "${ROSTER_CASES_AT_ONCE}" ] || roster_fail "${night} lane ${ROSTER_LANE}: no path and count were kept for tonight's model"
+        fi
         # ─── End of the setup of the night ─────────────────────────────────
         # procps for pkill: cleanup() uses it to reap the heartbeat's
         # boskosctl child, and its `|| true` would swallow a missing binary.
@@ -8530,8 +8941,12 @@ periodics:
         # An earlier release read it.
         export EVAL_MODE_NEXT="1"
         # One run per case; the main nightly's parts run 6 cases at once.
+        # A model of the inference servers has its own count in
+        # rotation.endpoints, and the count is for each part. The eight
+        # parts start together, so the servers get up to eight times that
+        # count of cases at once.
         export EVAL_REPETITIONS="1"
-        export EVAL_TASK_PARALLELISM="6"
+        export EVAL_TASK_PARALLELISM="${ROSTER_CASES_AT_ONCE:-6}"
         # ─── Evidence store: not read ───────────────────────────────────────
         # EVAL_BASELINE_STORE is not set, as in post-kube-agents-eval-rc, so
         # no case is compared with a window recorded at another effort. The
@@ -8730,6 +9145,59 @@ periodics:
         # Clean up any leftover state if a previous job was hard-killed
         run_step ./hack/ci-teardown.sh || true
         run_step ./hack/ci-connection-test.sh
+        # ─── The route to the inference servers ─────────────────────────────
+        # On a night on the inference servers, the job reads the leased
+        # project's endpoint by name (it never makes one) and gives its
+        # address to hack/ci-deploy.sh in EVAL_OPENAI_COMPATIBLE_API_BASE
+        # and EVAL_OPENAI_COMPATIBLE_EGRESS_CIDRS. A project whose endpoint
+        # is missing, or is not in the status ENDPOINT_STATUS_WANTED, fails
+        # here, before the image build, and cleanup returns the lease: a
+        # night that went on would measure the route, not the model. The
+        # read runs under run_step, like every step, so a TERM or an INT
+        # during it starts cleanup without waiting for the read; cleanup
+        # ends the step's shell, and the gcloud process ends on its own.
+        # The read's answer goes to a file, and the redirection is inside
+        # the function that run_step starts: on the run_step call itself
+        # it would also take the output of a cleanup that a signal starts
+        # during the wait. A failed read is tried again, ENDPOINT_TRIES
+        # tries in all; gcloud's own error lines stay in the log.
+        if [ "${MODEL_PROVIDER}" = "${PROVIDER_OPENAI_COMPATIBLE}" ]; then
+          readonly ENDPOINT_NAME="eval-inference-psc"
+          readonly ENDPOINT_REGION="us-central1"
+          readonly ENDPOINT_STATUS_WANTED="ACCEPTED"
+          readonly ENDPOINT_TRIES=3
+          readonly ENDPOINT_PAUSE_SECONDS=30
+          endpoint_file="$(mktemp)"
+          read_endpoint() {
+            gcloud compute forwarding-rules describe "${ENDPOINT_NAME}" \
+              --project="${PROJECT_ID}" --region="${ENDPOINT_REGION}" --format='value(IPAddress,pscConnectionStatus)' > "${endpoint_file}"
+          }
+          endpoint_read_done=""
+          for endpoint_try in $(seq 1 "${ENDPOINT_TRIES}"); do
+            if run_step read_endpoint; then
+              endpoint_read_done="yes"
+              break
+            fi
+            if [ "${endpoint_try}" -lt "${ENDPOINT_TRIES}" ]; then run_step sleep "${ENDPOINT_PAUSE_SECONDS}"; fi
+          done
+          if [ -z "${endpoint_read_done}" ]; then
+            echo "ERROR: the read of the endpoint ${ENDPOINT_NAME} in ${ENDPOINT_REGION} of project ${PROJECT_ID} failed ${ENDPOINT_TRIES} times (gcloud's own error lines are above); tonight's setup needs the endpoint to reach the inference servers." >&2
+            exit 1
+          fi
+          read -r endpoint_address endpoint_status _ < "${endpoint_file}" || true
+          rm -f "${endpoint_file}"
+          if [[ ! "${endpoint_address}" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]]; then
+            echo "ERROR: the read of the endpoint ${ENDPOINT_NAME} in ${ENDPOINT_REGION} of project ${PROJECT_ID} gave no address; tonight's setup needs the endpoint to reach the inference servers." >&2
+            exit 1
+          fi
+          if [ "${endpoint_status}" != "${ENDPOINT_STATUS_WANTED}" ]; then
+            echo "ERROR: the endpoint ${ENDPOINT_NAME} in project ${PROJECT_ID} has ${endpoint_status:+the status }${endpoint_status:-no status}; tonight's setup needs the status ${ENDPOINT_STATUS_WANTED} to reach the inference servers." >&2
+            exit 1
+          fi
+          export EVAL_OPENAI_COMPATIBLE_API_BASE="http://${endpoint_address}${ROSTER_MODEL_PATH}"
+          export EVAL_OPENAI_COMPATIBLE_EGRESS_CIDRS="${endpoint_address}/32"
+          echo "=== Route to the inference servers: endpoint ${ENDPOINT_NAME} found in ${PROJECT_ID}, status ${ENDPOINT_STATUS_WANTED} ==="
+        fi
         run_step ./hack/ci-deploy.sh
         run_step ./hack/ci-eval-pr.sh
       resources:
@@ -8794,12 +9262,16 @@ periodics:
   # cases as eight parts (EVAL_NIGHTLY_PART); this is part main-e, and the
   # other seven ci-kube-agents-eval-model-rotation-lane1-* jobs run the other parts on the same
   # night's setup. The calendar is one key of a Secret read by no other
-  # job, so this block names no model. The scripts it runs print the
-  # night's model, and Deck serves the log of a job's pod to anyone. So
-  # the script sends only its first line to the pod's log, and every
-  # later line to job-log.txt in the run's artifacts. Another lane is
-  # another set of eight blocks with its own lane number and its own
-  # lines in the calendar.
+  # job. A second key of that Secret lists, for each model that a setup
+  # may name on the inference servers, its path and its count of cases
+  # at once (the script's comment on the calendar says what they are).
+  # So this block names no model. The scripts it runs print the night's
+  # model, and on a night on the inference servers the server's URL too,
+  # and Deck serves the log of a job's pod to anyone. So the script
+  # sends only its first line to the pod's log, and every later line to
+  # job-log.txt in the run's artifacts. Another lane is another set of
+  # eight blocks with its own lane number and its own lines in the
+  # calendar.
   #
   # What it grades: main as the main nightly took it that night. The main
   # nightly's parts start at 00:00 UTC and each checks out main's head; this
@@ -8843,7 +9315,10 @@ periodics:
     # down (45 to 60 min with the lease tries); the cases at one run take
     # about a third of theirs, and about 2.1 times that at high effort
     # (measured once, one model): about 3 h 50 min to 4 h 10 min for the
-    # longest part, inside this limit.
+    # longest part, inside this limit. All of these times come from hosted
+    # models. No part has been timed on the inference servers: a night
+    # there runs its own count of cases at once (rotation.endpoints), and
+    # a part may reach this limit with some of its cases not run.
     timeout: 360m
     grace_period: 5m
     # Logs and artifacts go to the bucket kube-agents owns for the runs of
@@ -8941,21 +9416,61 @@ periodics:
         # line is checked here, before any download or lease, so a typo on
         # another night stops the first night after the edit. Messages name
         # nights, never models.
+        #
+        # A setup with the provider openai_compatible runs on a model of the
+        # inference servers, not of a hosted API. The job finds the route to the
+        # servers after the lease. The model must have one line in
+        # rotation.endpoints, a second key of the same Secret:
+        #   <served name> <path> <cases at once>
+        # The served name is the model's name on the servers; the calendar
+        # line's model must equal it letter for letter. The path is the base
+        # path that an OpenAI client is given for the model, with its /v1; the
+        # job checks the path's form, not the /v1. The count, 1 to 9, is for
+        # each part: the eight parts start together, so the servers get up to
+        # eight times that count of cases at once (eight cases with a count of
+        # 1), and one case can hold several model requests at once. The effort
+        # goes to the server as written; what it does there depends on the
+        # model. rotation.endpoints is read only when a lane 1 line names
+        # this provider, and such a line is checked on every night like any
+        # other: one whose model has no line there, has two lines, or has a
+        # line of another form stops every night.
         readonly ROSTER_FILE="/etc/eval-rotation/rotation.roster"
         readonly ROSTER_LANE="1"
         readonly NIGHT_FORM='^[ab]-(mon|tue|wed|thu|fri|sat|sun)$'
         readonly LANE_FORM='^[1-9]$'
         readonly MODEL_FORM='^[a-z0-9][a-z0-9._/-]{0,63}$'
+        readonly OPENAI_COMPATIBLE_MODEL_FORM='^[A-Za-z0-9][A-Za-z0-9._/-]{0,63}$'
+        readonly MODEL_LINES_FILE="/etc/eval-rotation/rotation.endpoints"
+        readonly PROVIDER_OPENAI_COMPATIBLE="openai_compatible"
+        readonly MODEL_PATH_FORM='^(/[A-Za-z0-9._-]+)+$'
+        readonly CASES_AT_ONCE_FORM='^[1-9]$'
         readonly WEEKDAYS=(mon tue wed thu fri sat sun)
         roster_fail() {
           echo "ERROR: kube-agents-eval-rotation: rotation.roster: $*" >&2
           exit 1
         }
         [ -r "${ROSTER_FILE}" ] || roster_fail "missing (the Secret or its key is not there)"
+        # Prints "<path> <cases at once>" for a model of the servers; nothing when
+        # rotation.endpoints has no line for it or the key is not there. Fails
+        # when the model's line is of another form or the model has two lines.
+        # Lines of other models are not checked.
+        path_and_count_of() {
+          local model="$1" name path cases rest found=""
+          [ -r "${MODEL_LINES_FILE}" ] || return 0
+          while read -r name path cases rest || [ -n "${name}" ]; do
+            case "${name}" in '' | \#*) continue ;; esac
+            [ "${name}" = "${model}" ] || continue
+            [ -z "${found}" ] || return 1
+            [[ "${path}" =~ ${MODEL_PATH_FORM} ]] && [[ "${cases}" =~ ${CASES_AT_ONCE_FORM} ]] && [ -z "${rest}" ] || return 1
+            found="${path} ${cases}"
+          done < <(LC_ALL=C sed -e $'1s/^\xef\xbb\xbf//' -e 's/[[:space:]]*$//' "${MODEL_LINES_FILE}")
+          [ -z "${found}" ] || echo "${found}"
+        }
         read -r iso_week iso_weekday <<< "$(date -u '+%V %u')"
         if [ $((10#${iso_week} % 2)) -eq 1 ]; then week_letter="a"; else week_letter="b"; fi
         night="${week_letter}-${WEEKDAYS[$((iso_weekday - 1))]}"
         tonight=""
+        tonight_path_and_count=""
         seen=" "
         while IFS= read -r roster_line || [ -n "${roster_line}" ]; do
           case "${roster_line}" in '' | \#*) continue ;; esac
@@ -8969,17 +9484,25 @@ periodics:
             [ -z "${line_model}" ] || roster_fail "${line_night} lane ${ROSTER_LANE}: skip takes nothing after it"
           else
             [ -n "${line_effort}" ] && [ -z "${line_rest}" ] || roster_fail "${line_night} lane ${ROSTER_LANE}: not 'night lane provider model effort' or 'night lane skip'"
-            # The providers the deploy serves on this path: gemini (the leased
-            # project's own key) and vertex_ai (the project's Workload Identity).
+            # The providers the deploy serves for these jobs: gemini (the leased
+            # project's own key), vertex_ai (the project's Workload Identity) and
+            # openai_compatible (a model of the inference servers).
             case "${line_provider}" in
-              gemini | vertex_ai) ;;
-              *) roster_fail "${line_night} lane ${ROSTER_LANE}: names a provider this job cannot serve (gemini or vertex_ai)" ;;
+              gemini | vertex_ai | "${PROVIDER_OPENAI_COMPATIBLE}") ;;
+              *) roster_fail "${line_night} lane ${ROSTER_LANE}: names a provider this job cannot serve (gemini, vertex_ai or openai_compatible)" ;;
             esac
             case "${line_effort}" in
               low | high) ;;
               *) roster_fail "${line_night} lane ${ROSTER_LANE}: names no effort (low or high)" ;;
             esac
-            [[ "${line_model}" =~ ${MODEL_FORM} ]] || roster_fail "${line_night} lane ${ROSTER_LANE}: names a model in an unexpected form"
+            # A model name under openai_compatible may hold upper case; a hosted model's is checked as before.
+            if [ "${line_provider}" = "${PROVIDER_OPENAI_COMPATIBLE}" ]; then line_model_form="${OPENAI_COMPATIBLE_MODEL_FORM}"; else line_model_form="${MODEL_FORM}"; fi
+            [[ "${line_model}" =~ ${line_model_form} ]] || roster_fail "${line_night} lane ${ROSTER_LANE}: names a model in an unexpected form"
+            if [ "${line_provider}" = "${PROVIDER_OPENAI_COMPATIBLE}" ]; then
+              line_path_and_count="$(path_and_count_of "${line_model}")" || roster_fail "${line_night} lane ${ROSTER_LANE}: its model's line in rotation.endpoints is not '<served name> <path> <cases at once>', or its model has two lines there"
+              [ -n "${line_path_and_count}" ] || roster_fail "${line_night} lane ${ROSTER_LANE}: its model has no line in rotation.endpoints (or the Secret has no such key)"
+              if [ "${line_night}" = "${night}" ]; then tonight_path_and_count="${line_path_and_count}"; fi
+            fi
           fi
           if [ "${line_night}" = "${night}" ]; then tonight="${roster_line}"; fi
         done < <(LC_ALL=C sed -e $'1s/^\xef\xbb\xbf//' -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' "${ROSTER_FILE}")
@@ -8997,6 +9520,11 @@ periodics:
         export MODEL_PROVIDER MODEL_DEFAULT_NAME
         export AGENT_MODEL_OVERRIDE="${MODEL_DEFAULT_NAME}"
         export EVAL_REASONING_EFFORT="${setup_effort}"
+        if [ "${MODEL_PROVIDER}" = "${PROVIDER_OPENAI_COMPATIBLE}" ]; then
+          # The path and the count that the check above read for tonight's line.
+          read -r ROSTER_MODEL_PATH ROSTER_CASES_AT_ONCE <<< "${tonight_path_and_count}"
+          [ -n "${ROSTER_MODEL_PATH}" ] && [ -n "${ROSTER_CASES_AT_ONCE}" ] || roster_fail "${night} lane ${ROSTER_LANE}: no path and count were kept for tonight's model"
+        fi
         # ─── End of the setup of the night ─────────────────────────────────
         # procps for pkill: cleanup() uses it to reap the heartbeat's
         # boskosctl child, and its `|| true` would swallow a missing binary.
@@ -9052,8 +9580,12 @@ periodics:
         # An earlier release read it.
         export EVAL_MODE_NEXT="1"
         # One run per case; the main nightly's parts run 6 cases at once.
+        # A model of the inference servers has its own count in
+        # rotation.endpoints, and the count is for each part. The eight
+        # parts start together, so the servers get up to eight times that
+        # count of cases at once.
         export EVAL_REPETITIONS="1"
-        export EVAL_TASK_PARALLELISM="6"
+        export EVAL_TASK_PARALLELISM="${ROSTER_CASES_AT_ONCE:-6}"
         # ─── Evidence store: not read ───────────────────────────────────────
         # EVAL_BASELINE_STORE is not set, as in post-kube-agents-eval-rc, so
         # no case is compared with a window recorded at another effort. The
@@ -9252,6 +9784,59 @@ periodics:
         # Clean up any leftover state if a previous job was hard-killed
         run_step ./hack/ci-teardown.sh || true
         run_step ./hack/ci-connection-test.sh
+        # ─── The route to the inference servers ─────────────────────────────
+        # On a night on the inference servers, the job reads the leased
+        # project's endpoint by name (it never makes one) and gives its
+        # address to hack/ci-deploy.sh in EVAL_OPENAI_COMPATIBLE_API_BASE
+        # and EVAL_OPENAI_COMPATIBLE_EGRESS_CIDRS. A project whose endpoint
+        # is missing, or is not in the status ENDPOINT_STATUS_WANTED, fails
+        # here, before the image build, and cleanup returns the lease: a
+        # night that went on would measure the route, not the model. The
+        # read runs under run_step, like every step, so a TERM or an INT
+        # during it starts cleanup without waiting for the read; cleanup
+        # ends the step's shell, and the gcloud process ends on its own.
+        # The read's answer goes to a file, and the redirection is inside
+        # the function that run_step starts: on the run_step call itself
+        # it would also take the output of a cleanup that a signal starts
+        # during the wait. A failed read is tried again, ENDPOINT_TRIES
+        # tries in all; gcloud's own error lines stay in the log.
+        if [ "${MODEL_PROVIDER}" = "${PROVIDER_OPENAI_COMPATIBLE}" ]; then
+          readonly ENDPOINT_NAME="eval-inference-psc"
+          readonly ENDPOINT_REGION="us-central1"
+          readonly ENDPOINT_STATUS_WANTED="ACCEPTED"
+          readonly ENDPOINT_TRIES=3
+          readonly ENDPOINT_PAUSE_SECONDS=30
+          endpoint_file="$(mktemp)"
+          read_endpoint() {
+            gcloud compute forwarding-rules describe "${ENDPOINT_NAME}" \
+              --project="${PROJECT_ID}" --region="${ENDPOINT_REGION}" --format='value(IPAddress,pscConnectionStatus)' > "${endpoint_file}"
+          }
+          endpoint_read_done=""
+          for endpoint_try in $(seq 1 "${ENDPOINT_TRIES}"); do
+            if run_step read_endpoint; then
+              endpoint_read_done="yes"
+              break
+            fi
+            if [ "${endpoint_try}" -lt "${ENDPOINT_TRIES}" ]; then run_step sleep "${ENDPOINT_PAUSE_SECONDS}"; fi
+          done
+          if [ -z "${endpoint_read_done}" ]; then
+            echo "ERROR: the read of the endpoint ${ENDPOINT_NAME} in ${ENDPOINT_REGION} of project ${PROJECT_ID} failed ${ENDPOINT_TRIES} times (gcloud's own error lines are above); tonight's setup needs the endpoint to reach the inference servers." >&2
+            exit 1
+          fi
+          read -r endpoint_address endpoint_status _ < "${endpoint_file}" || true
+          rm -f "${endpoint_file}"
+          if [[ ! "${endpoint_address}" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]]; then
+            echo "ERROR: the read of the endpoint ${ENDPOINT_NAME} in ${ENDPOINT_REGION} of project ${PROJECT_ID} gave no address; tonight's setup needs the endpoint to reach the inference servers." >&2
+            exit 1
+          fi
+          if [ "${endpoint_status}" != "${ENDPOINT_STATUS_WANTED}" ]; then
+            echo "ERROR: the endpoint ${ENDPOINT_NAME} in project ${PROJECT_ID} has ${endpoint_status:+the status }${endpoint_status:-no status}; tonight's setup needs the status ${ENDPOINT_STATUS_WANTED} to reach the inference servers." >&2
+            exit 1
+          fi
+          export EVAL_OPENAI_COMPATIBLE_API_BASE="http://${endpoint_address}${ROSTER_MODEL_PATH}"
+          export EVAL_OPENAI_COMPATIBLE_EGRESS_CIDRS="${endpoint_address}/32"
+          echo "=== Route to the inference servers: endpoint ${ENDPOINT_NAME} found in ${PROJECT_ID}, status ${ENDPOINT_STATUS_WANTED} ==="
+        fi
         run_step ./hack/ci-deploy.sh
         run_step ./hack/ci-eval-pr.sh
       resources:
@@ -9316,12 +9901,16 @@ periodics:
   # cases as eight parts (EVAL_NIGHTLY_PART); this is part writers-a, and the
   # other seven ci-kube-agents-eval-model-rotation-lane1-* jobs run the other parts on the same
   # night's setup. The calendar is one key of a Secret read by no other
-  # job, so this block names no model. The scripts it runs print the
-  # night's model, and Deck serves the log of a job's pod to anyone. So
-  # the script sends only its first line to the pod's log, and every
-  # later line to job-log.txt in the run's artifacts. Another lane is
-  # another set of eight blocks with its own lane number and its own
-  # lines in the calendar.
+  # job. A second key of that Secret lists, for each model that a setup
+  # may name on the inference servers, its path and its count of cases
+  # at once (the script's comment on the calendar says what they are).
+  # So this block names no model. The scripts it runs print the night's
+  # model, and on a night on the inference servers the server's URL too,
+  # and Deck serves the log of a job's pod to anyone. So the script
+  # sends only its first line to the pod's log, and every later line to
+  # job-log.txt in the run's artifacts. Another lane is another set of
+  # eight blocks with its own lane number and its own lines in the
+  # calendar.
   #
   # What it grades: main as the main nightly took it that night. The main
   # nightly's parts start at 00:00 UTC and each checks out main's head; this
@@ -9365,7 +9954,10 @@ periodics:
     # down (45 to 60 min with the lease tries); the cases at one run take
     # about a third of theirs, and about 2.1 times that at high effort
     # (measured once, one model): about 3 h 50 min to 4 h 10 min for the
-    # longest part, inside this limit.
+    # longest part, inside this limit. All of these times come from hosted
+    # models. No part has been timed on the inference servers: a night
+    # there runs its own count of cases at once (rotation.endpoints), and
+    # a part may reach this limit with some of its cases not run.
     timeout: 360m
     grace_period: 5m
     # Logs and artifacts go to the bucket kube-agents owns for the runs of
@@ -9463,21 +10055,61 @@ periodics:
         # line is checked here, before any download or lease, so a typo on
         # another night stops the first night after the edit. Messages name
         # nights, never models.
+        #
+        # A setup with the provider openai_compatible runs on a model of the
+        # inference servers, not of a hosted API. The job finds the route to the
+        # servers after the lease. The model must have one line in
+        # rotation.endpoints, a second key of the same Secret:
+        #   <served name> <path> <cases at once>
+        # The served name is the model's name on the servers; the calendar
+        # line's model must equal it letter for letter. The path is the base
+        # path that an OpenAI client is given for the model, with its /v1; the
+        # job checks the path's form, not the /v1. The count, 1 to 9, is for
+        # each part: the eight parts start together, so the servers get up to
+        # eight times that count of cases at once (eight cases with a count of
+        # 1), and one case can hold several model requests at once. The effort
+        # goes to the server as written; what it does there depends on the
+        # model. rotation.endpoints is read only when a lane 1 line names
+        # this provider, and such a line is checked on every night like any
+        # other: one whose model has no line there, has two lines, or has a
+        # line of another form stops every night.
         readonly ROSTER_FILE="/etc/eval-rotation/rotation.roster"
         readonly ROSTER_LANE="1"
         readonly NIGHT_FORM='^[ab]-(mon|tue|wed|thu|fri|sat|sun)$'
         readonly LANE_FORM='^[1-9]$'
         readonly MODEL_FORM='^[a-z0-9][a-z0-9._/-]{0,63}$'
+        readonly OPENAI_COMPATIBLE_MODEL_FORM='^[A-Za-z0-9][A-Za-z0-9._/-]{0,63}$'
+        readonly MODEL_LINES_FILE="/etc/eval-rotation/rotation.endpoints"
+        readonly PROVIDER_OPENAI_COMPATIBLE="openai_compatible"
+        readonly MODEL_PATH_FORM='^(/[A-Za-z0-9._-]+)+$'
+        readonly CASES_AT_ONCE_FORM='^[1-9]$'
         readonly WEEKDAYS=(mon tue wed thu fri sat sun)
         roster_fail() {
           echo "ERROR: kube-agents-eval-rotation: rotation.roster: $*" >&2
           exit 1
         }
         [ -r "${ROSTER_FILE}" ] || roster_fail "missing (the Secret or its key is not there)"
+        # Prints "<path> <cases at once>" for a model of the servers; nothing when
+        # rotation.endpoints has no line for it or the key is not there. Fails
+        # when the model's line is of another form or the model has two lines.
+        # Lines of other models are not checked.
+        path_and_count_of() {
+          local model="$1" name path cases rest found=""
+          [ -r "${MODEL_LINES_FILE}" ] || return 0
+          while read -r name path cases rest || [ -n "${name}" ]; do
+            case "${name}" in '' | \#*) continue ;; esac
+            [ "${name}" = "${model}" ] || continue
+            [ -z "${found}" ] || return 1
+            [[ "${path}" =~ ${MODEL_PATH_FORM} ]] && [[ "${cases}" =~ ${CASES_AT_ONCE_FORM} ]] && [ -z "${rest}" ] || return 1
+            found="${path} ${cases}"
+          done < <(LC_ALL=C sed -e $'1s/^\xef\xbb\xbf//' -e 's/[[:space:]]*$//' "${MODEL_LINES_FILE}")
+          [ -z "${found}" ] || echo "${found}"
+        }
         read -r iso_week iso_weekday <<< "$(date -u '+%V %u')"
         if [ $((10#${iso_week} % 2)) -eq 1 ]; then week_letter="a"; else week_letter="b"; fi
         night="${week_letter}-${WEEKDAYS[$((iso_weekday - 1))]}"
         tonight=""
+        tonight_path_and_count=""
         seen=" "
         while IFS= read -r roster_line || [ -n "${roster_line}" ]; do
           case "${roster_line}" in '' | \#*) continue ;; esac
@@ -9491,17 +10123,25 @@ periodics:
             [ -z "${line_model}" ] || roster_fail "${line_night} lane ${ROSTER_LANE}: skip takes nothing after it"
           else
             [ -n "${line_effort}" ] && [ -z "${line_rest}" ] || roster_fail "${line_night} lane ${ROSTER_LANE}: not 'night lane provider model effort' or 'night lane skip'"
-            # The providers the deploy serves on this path: gemini (the leased
-            # project's own key) and vertex_ai (the project's Workload Identity).
+            # The providers the deploy serves for these jobs: gemini (the leased
+            # project's own key), vertex_ai (the project's Workload Identity) and
+            # openai_compatible (a model of the inference servers).
             case "${line_provider}" in
-              gemini | vertex_ai) ;;
-              *) roster_fail "${line_night} lane ${ROSTER_LANE}: names a provider this job cannot serve (gemini or vertex_ai)" ;;
+              gemini | vertex_ai | "${PROVIDER_OPENAI_COMPATIBLE}") ;;
+              *) roster_fail "${line_night} lane ${ROSTER_LANE}: names a provider this job cannot serve (gemini, vertex_ai or openai_compatible)" ;;
             esac
             case "${line_effort}" in
               low | high) ;;
               *) roster_fail "${line_night} lane ${ROSTER_LANE}: names no effort (low or high)" ;;
             esac
-            [[ "${line_model}" =~ ${MODEL_FORM} ]] || roster_fail "${line_night} lane ${ROSTER_LANE}: names a model in an unexpected form"
+            # A model name under openai_compatible may hold upper case; a hosted model's is checked as before.
+            if [ "${line_provider}" = "${PROVIDER_OPENAI_COMPATIBLE}" ]; then line_model_form="${OPENAI_COMPATIBLE_MODEL_FORM}"; else line_model_form="${MODEL_FORM}"; fi
+            [[ "${line_model}" =~ ${line_model_form} ]] || roster_fail "${line_night} lane ${ROSTER_LANE}: names a model in an unexpected form"
+            if [ "${line_provider}" = "${PROVIDER_OPENAI_COMPATIBLE}" ]; then
+              line_path_and_count="$(path_and_count_of "${line_model}")" || roster_fail "${line_night} lane ${ROSTER_LANE}: its model's line in rotation.endpoints is not '<served name> <path> <cases at once>', or its model has two lines there"
+              [ -n "${line_path_and_count}" ] || roster_fail "${line_night} lane ${ROSTER_LANE}: its model has no line in rotation.endpoints (or the Secret has no such key)"
+              if [ "${line_night}" = "${night}" ]; then tonight_path_and_count="${line_path_and_count}"; fi
+            fi
           fi
           if [ "${line_night}" = "${night}" ]; then tonight="${roster_line}"; fi
         done < <(LC_ALL=C sed -e $'1s/^\xef\xbb\xbf//' -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' "${ROSTER_FILE}")
@@ -9519,6 +10159,11 @@ periodics:
         export MODEL_PROVIDER MODEL_DEFAULT_NAME
         export AGENT_MODEL_OVERRIDE="${MODEL_DEFAULT_NAME}"
         export EVAL_REASONING_EFFORT="${setup_effort}"
+        if [ "${MODEL_PROVIDER}" = "${PROVIDER_OPENAI_COMPATIBLE}" ]; then
+          # The path and the count that the check above read for tonight's line.
+          read -r ROSTER_MODEL_PATH ROSTER_CASES_AT_ONCE <<< "${tonight_path_and_count}"
+          [ -n "${ROSTER_MODEL_PATH}" ] && [ -n "${ROSTER_CASES_AT_ONCE}" ] || roster_fail "${night} lane ${ROSTER_LANE}: no path and count were kept for tonight's model"
+        fi
         # ─── End of the setup of the night ─────────────────────────────────
         # procps for pkill: cleanup() uses it to reap the heartbeat's
         # boskosctl child, and its `|| true` would swallow a missing binary.
@@ -9574,8 +10219,12 @@ periodics:
         # An earlier release read it.
         export EVAL_MODE_NEXT="1"
         # One run per case; the main nightly's parts run 6 cases at once.
+        # A model of the inference servers has its own count in
+        # rotation.endpoints, and the count is for each part. The eight
+        # parts start together, so the servers get up to eight times that
+        # count of cases at once.
         export EVAL_REPETITIONS="1"
-        export EVAL_TASK_PARALLELISM="6"
+        export EVAL_TASK_PARALLELISM="${ROSTER_CASES_AT_ONCE:-6}"
         # ─── Evidence store: not read ───────────────────────────────────────
         # EVAL_BASELINE_STORE is not set, as in post-kube-agents-eval-rc, so
         # no case is compared with a window recorded at another effort. The
@@ -9774,6 +10423,59 @@ periodics:
         # Clean up any leftover state if a previous job was hard-killed
         run_step ./hack/ci-teardown.sh || true
         run_step ./hack/ci-connection-test.sh
+        # ─── The route to the inference servers ─────────────────────────────
+        # On a night on the inference servers, the job reads the leased
+        # project's endpoint by name (it never makes one) and gives its
+        # address to hack/ci-deploy.sh in EVAL_OPENAI_COMPATIBLE_API_BASE
+        # and EVAL_OPENAI_COMPATIBLE_EGRESS_CIDRS. A project whose endpoint
+        # is missing, or is not in the status ENDPOINT_STATUS_WANTED, fails
+        # here, before the image build, and cleanup returns the lease: a
+        # night that went on would measure the route, not the model. The
+        # read runs under run_step, like every step, so a TERM or an INT
+        # during it starts cleanup without waiting for the read; cleanup
+        # ends the step's shell, and the gcloud process ends on its own.
+        # The read's answer goes to a file, and the redirection is inside
+        # the function that run_step starts: on the run_step call itself
+        # it would also take the output of a cleanup that a signal starts
+        # during the wait. A failed read is tried again, ENDPOINT_TRIES
+        # tries in all; gcloud's own error lines stay in the log.
+        if [ "${MODEL_PROVIDER}" = "${PROVIDER_OPENAI_COMPATIBLE}" ]; then
+          readonly ENDPOINT_NAME="eval-inference-psc"
+          readonly ENDPOINT_REGION="us-central1"
+          readonly ENDPOINT_STATUS_WANTED="ACCEPTED"
+          readonly ENDPOINT_TRIES=3
+          readonly ENDPOINT_PAUSE_SECONDS=30
+          endpoint_file="$(mktemp)"
+          read_endpoint() {
+            gcloud compute forwarding-rules describe "${ENDPOINT_NAME}" \
+              --project="${PROJECT_ID}" --region="${ENDPOINT_REGION}" --format='value(IPAddress,pscConnectionStatus)' > "${endpoint_file}"
+          }
+          endpoint_read_done=""
+          for endpoint_try in $(seq 1 "${ENDPOINT_TRIES}"); do
+            if run_step read_endpoint; then
+              endpoint_read_done="yes"
+              break
+            fi
+            if [ "${endpoint_try}" -lt "${ENDPOINT_TRIES}" ]; then run_step sleep "${ENDPOINT_PAUSE_SECONDS}"; fi
+          done
+          if [ -z "${endpoint_read_done}" ]; then
+            echo "ERROR: the read of the endpoint ${ENDPOINT_NAME} in ${ENDPOINT_REGION} of project ${PROJECT_ID} failed ${ENDPOINT_TRIES} times (gcloud's own error lines are above); tonight's setup needs the endpoint to reach the inference servers." >&2
+            exit 1
+          fi
+          read -r endpoint_address endpoint_status _ < "${endpoint_file}" || true
+          rm -f "${endpoint_file}"
+          if [[ ! "${endpoint_address}" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]]; then
+            echo "ERROR: the read of the endpoint ${ENDPOINT_NAME} in ${ENDPOINT_REGION} of project ${PROJECT_ID} gave no address; tonight's setup needs the endpoint to reach the inference servers." >&2
+            exit 1
+          fi
+          if [ "${endpoint_status}" != "${ENDPOINT_STATUS_WANTED}" ]; then
+            echo "ERROR: the endpoint ${ENDPOINT_NAME} in project ${PROJECT_ID} has ${endpoint_status:+the status }${endpoint_status:-no status}; tonight's setup needs the status ${ENDPOINT_STATUS_WANTED} to reach the inference servers." >&2
+            exit 1
+          fi
+          export EVAL_OPENAI_COMPATIBLE_API_BASE="http://${endpoint_address}${ROSTER_MODEL_PATH}"
+          export EVAL_OPENAI_COMPATIBLE_EGRESS_CIDRS="${endpoint_address}/32"
+          echo "=== Route to the inference servers: endpoint ${ENDPOINT_NAME} found in ${PROJECT_ID}, status ${ENDPOINT_STATUS_WANTED} ==="
+        fi
         run_step ./hack/ci-deploy.sh
         run_step ./hack/ci-eval-pr.sh
       resources:
@@ -9838,12 +10540,16 @@ periodics:
   # cases as eight parts (EVAL_NIGHTLY_PART); this is part writers-b, and the
   # other seven ci-kube-agents-eval-model-rotation-lane1-* jobs run the other parts on the same
   # night's setup. The calendar is one key of a Secret read by no other
-  # job, so this block names no model. The scripts it runs print the
-  # night's model, and Deck serves the log of a job's pod to anyone. So
-  # the script sends only its first line to the pod's log, and every
-  # later line to job-log.txt in the run's artifacts. Another lane is
-  # another set of eight blocks with its own lane number and its own
-  # lines in the calendar.
+  # job. A second key of that Secret lists, for each model that a setup
+  # may name on the inference servers, its path and its count of cases
+  # at once (the script's comment on the calendar says what they are).
+  # So this block names no model. The scripts it runs print the night's
+  # model, and on a night on the inference servers the server's URL too,
+  # and Deck serves the log of a job's pod to anyone. So the script
+  # sends only its first line to the pod's log, and every later line to
+  # job-log.txt in the run's artifacts. Another lane is another set of
+  # eight blocks with its own lane number and its own lines in the
+  # calendar.
   #
   # What it grades: main as the main nightly took it that night. The main
   # nightly's parts start at 00:00 UTC and each checks out main's head; this
@@ -9887,7 +10593,10 @@ periodics:
     # down (45 to 60 min with the lease tries); the cases at one run take
     # about a third of theirs, and about 2.1 times that at high effort
     # (measured once, one model): about 3 h 50 min to 4 h 10 min for the
-    # longest part, inside this limit.
+    # longest part, inside this limit. All of these times come from hosted
+    # models. No part has been timed on the inference servers: a night
+    # there runs its own count of cases at once (rotation.endpoints), and
+    # a part may reach this limit with some of its cases not run.
     timeout: 360m
     grace_period: 5m
     # Logs and artifacts go to the bucket kube-agents owns for the runs of
@@ -9985,21 +10694,61 @@ periodics:
         # line is checked here, before any download or lease, so a typo on
         # another night stops the first night after the edit. Messages name
         # nights, never models.
+        #
+        # A setup with the provider openai_compatible runs on a model of the
+        # inference servers, not of a hosted API. The job finds the route to the
+        # servers after the lease. The model must have one line in
+        # rotation.endpoints, a second key of the same Secret:
+        #   <served name> <path> <cases at once>
+        # The served name is the model's name on the servers; the calendar
+        # line's model must equal it letter for letter. The path is the base
+        # path that an OpenAI client is given for the model, with its /v1; the
+        # job checks the path's form, not the /v1. The count, 1 to 9, is for
+        # each part: the eight parts start together, so the servers get up to
+        # eight times that count of cases at once (eight cases with a count of
+        # 1), and one case can hold several model requests at once. The effort
+        # goes to the server as written; what it does there depends on the
+        # model. rotation.endpoints is read only when a lane 1 line names
+        # this provider, and such a line is checked on every night like any
+        # other: one whose model has no line there, has two lines, or has a
+        # line of another form stops every night.
         readonly ROSTER_FILE="/etc/eval-rotation/rotation.roster"
         readonly ROSTER_LANE="1"
         readonly NIGHT_FORM='^[ab]-(mon|tue|wed|thu|fri|sat|sun)$'
         readonly LANE_FORM='^[1-9]$'
         readonly MODEL_FORM='^[a-z0-9][a-z0-9._/-]{0,63}$'
+        readonly OPENAI_COMPATIBLE_MODEL_FORM='^[A-Za-z0-9][A-Za-z0-9._/-]{0,63}$'
+        readonly MODEL_LINES_FILE="/etc/eval-rotation/rotation.endpoints"
+        readonly PROVIDER_OPENAI_COMPATIBLE="openai_compatible"
+        readonly MODEL_PATH_FORM='^(/[A-Za-z0-9._-]+)+$'
+        readonly CASES_AT_ONCE_FORM='^[1-9]$'
         readonly WEEKDAYS=(mon tue wed thu fri sat sun)
         roster_fail() {
           echo "ERROR: kube-agents-eval-rotation: rotation.roster: $*" >&2
           exit 1
         }
         [ -r "${ROSTER_FILE}" ] || roster_fail "missing (the Secret or its key is not there)"
+        # Prints "<path> <cases at once>" for a model of the servers; nothing when
+        # rotation.endpoints has no line for it or the key is not there. Fails
+        # when the model's line is of another form or the model has two lines.
+        # Lines of other models are not checked.
+        path_and_count_of() {
+          local model="$1" name path cases rest found=""
+          [ -r "${MODEL_LINES_FILE}" ] || return 0
+          while read -r name path cases rest || [ -n "${name}" ]; do
+            case "${name}" in '' | \#*) continue ;; esac
+            [ "${name}" = "${model}" ] || continue
+            [ -z "${found}" ] || return 1
+            [[ "${path}" =~ ${MODEL_PATH_FORM} ]] && [[ "${cases}" =~ ${CASES_AT_ONCE_FORM} ]] && [ -z "${rest}" ] || return 1
+            found="${path} ${cases}"
+          done < <(LC_ALL=C sed -e $'1s/^\xef\xbb\xbf//' -e 's/[[:space:]]*$//' "${MODEL_LINES_FILE}")
+          [ -z "${found}" ] || echo "${found}"
+        }
         read -r iso_week iso_weekday <<< "$(date -u '+%V %u')"
         if [ $((10#${iso_week} % 2)) -eq 1 ]; then week_letter="a"; else week_letter="b"; fi
         night="${week_letter}-${WEEKDAYS[$((iso_weekday - 1))]}"
         tonight=""
+        tonight_path_and_count=""
         seen=" "
         while IFS= read -r roster_line || [ -n "${roster_line}" ]; do
           case "${roster_line}" in '' | \#*) continue ;; esac
@@ -10013,17 +10762,25 @@ periodics:
             [ -z "${line_model}" ] || roster_fail "${line_night} lane ${ROSTER_LANE}: skip takes nothing after it"
           else
             [ -n "${line_effort}" ] && [ -z "${line_rest}" ] || roster_fail "${line_night} lane ${ROSTER_LANE}: not 'night lane provider model effort' or 'night lane skip'"
-            # The providers the deploy serves on this path: gemini (the leased
-            # project's own key) and vertex_ai (the project's Workload Identity).
+            # The providers the deploy serves for these jobs: gemini (the leased
+            # project's own key), vertex_ai (the project's Workload Identity) and
+            # openai_compatible (a model of the inference servers).
             case "${line_provider}" in
-              gemini | vertex_ai) ;;
-              *) roster_fail "${line_night} lane ${ROSTER_LANE}: names a provider this job cannot serve (gemini or vertex_ai)" ;;
+              gemini | vertex_ai | "${PROVIDER_OPENAI_COMPATIBLE}") ;;
+              *) roster_fail "${line_night} lane ${ROSTER_LANE}: names a provider this job cannot serve (gemini, vertex_ai or openai_compatible)" ;;
             esac
             case "${line_effort}" in
               low | high) ;;
               *) roster_fail "${line_night} lane ${ROSTER_LANE}: names no effort (low or high)" ;;
             esac
-            [[ "${line_model}" =~ ${MODEL_FORM} ]] || roster_fail "${line_night} lane ${ROSTER_LANE}: names a model in an unexpected form"
+            # A model name under openai_compatible may hold upper case; a hosted model's is checked as before.
+            if [ "${line_provider}" = "${PROVIDER_OPENAI_COMPATIBLE}" ]; then line_model_form="${OPENAI_COMPATIBLE_MODEL_FORM}"; else line_model_form="${MODEL_FORM}"; fi
+            [[ "${line_model}" =~ ${line_model_form} ]] || roster_fail "${line_night} lane ${ROSTER_LANE}: names a model in an unexpected form"
+            if [ "${line_provider}" = "${PROVIDER_OPENAI_COMPATIBLE}" ]; then
+              line_path_and_count="$(path_and_count_of "${line_model}")" || roster_fail "${line_night} lane ${ROSTER_LANE}: its model's line in rotation.endpoints is not '<served name> <path> <cases at once>', or its model has two lines there"
+              [ -n "${line_path_and_count}" ] || roster_fail "${line_night} lane ${ROSTER_LANE}: its model has no line in rotation.endpoints (or the Secret has no such key)"
+              if [ "${line_night}" = "${night}" ]; then tonight_path_and_count="${line_path_and_count}"; fi
+            fi
           fi
           if [ "${line_night}" = "${night}" ]; then tonight="${roster_line}"; fi
         done < <(LC_ALL=C sed -e $'1s/^\xef\xbb\xbf//' -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' "${ROSTER_FILE}")
@@ -10041,6 +10798,11 @@ periodics:
         export MODEL_PROVIDER MODEL_DEFAULT_NAME
         export AGENT_MODEL_OVERRIDE="${MODEL_DEFAULT_NAME}"
         export EVAL_REASONING_EFFORT="${setup_effort}"
+        if [ "${MODEL_PROVIDER}" = "${PROVIDER_OPENAI_COMPATIBLE}" ]; then
+          # The path and the count that the check above read for tonight's line.
+          read -r ROSTER_MODEL_PATH ROSTER_CASES_AT_ONCE <<< "${tonight_path_and_count}"
+          [ -n "${ROSTER_MODEL_PATH}" ] && [ -n "${ROSTER_CASES_AT_ONCE}" ] || roster_fail "${night} lane ${ROSTER_LANE}: no path and count were kept for tonight's model"
+        fi
         # ─── End of the setup of the night ─────────────────────────────────
         # procps for pkill: cleanup() uses it to reap the heartbeat's
         # boskosctl child, and its `|| true` would swallow a missing binary.
@@ -10096,8 +10858,12 @@ periodics:
         # An earlier release read it.
         export EVAL_MODE_NEXT="1"
         # One run per case; the main nightly's parts run 6 cases at once.
+        # A model of the inference servers has its own count in
+        # rotation.endpoints, and the count is for each part. The eight
+        # parts start together, so the servers get up to eight times that
+        # count of cases at once.
         export EVAL_REPETITIONS="1"
-        export EVAL_TASK_PARALLELISM="6"
+        export EVAL_TASK_PARALLELISM="${ROSTER_CASES_AT_ONCE:-6}"
         # ─── Evidence store: not read ───────────────────────────────────────
         # EVAL_BASELINE_STORE is not set, as in post-kube-agents-eval-rc, so
         # no case is compared with a window recorded at another effort. The
@@ -10296,6 +11062,59 @@ periodics:
         # Clean up any leftover state if a previous job was hard-killed
         run_step ./hack/ci-teardown.sh || true
         run_step ./hack/ci-connection-test.sh
+        # ─── The route to the inference servers ─────────────────────────────
+        # On a night on the inference servers, the job reads the leased
+        # project's endpoint by name (it never makes one) and gives its
+        # address to hack/ci-deploy.sh in EVAL_OPENAI_COMPATIBLE_API_BASE
+        # and EVAL_OPENAI_COMPATIBLE_EGRESS_CIDRS. A project whose endpoint
+        # is missing, or is not in the status ENDPOINT_STATUS_WANTED, fails
+        # here, before the image build, and cleanup returns the lease: a
+        # night that went on would measure the route, not the model. The
+        # read runs under run_step, like every step, so a TERM or an INT
+        # during it starts cleanup without waiting for the read; cleanup
+        # ends the step's shell, and the gcloud process ends on its own.
+        # The read's answer goes to a file, and the redirection is inside
+        # the function that run_step starts: on the run_step call itself
+        # it would also take the output of a cleanup that a signal starts
+        # during the wait. A failed read is tried again, ENDPOINT_TRIES
+        # tries in all; gcloud's own error lines stay in the log.
+        if [ "${MODEL_PROVIDER}" = "${PROVIDER_OPENAI_COMPATIBLE}" ]; then
+          readonly ENDPOINT_NAME="eval-inference-psc"
+          readonly ENDPOINT_REGION="us-central1"
+          readonly ENDPOINT_STATUS_WANTED="ACCEPTED"
+          readonly ENDPOINT_TRIES=3
+          readonly ENDPOINT_PAUSE_SECONDS=30
+          endpoint_file="$(mktemp)"
+          read_endpoint() {
+            gcloud compute forwarding-rules describe "${ENDPOINT_NAME}" \
+              --project="${PROJECT_ID}" --region="${ENDPOINT_REGION}" --format='value(IPAddress,pscConnectionStatus)' > "${endpoint_file}"
+          }
+          endpoint_read_done=""
+          for endpoint_try in $(seq 1 "${ENDPOINT_TRIES}"); do
+            if run_step read_endpoint; then
+              endpoint_read_done="yes"
+              break
+            fi
+            if [ "${endpoint_try}" -lt "${ENDPOINT_TRIES}" ]; then run_step sleep "${ENDPOINT_PAUSE_SECONDS}"; fi
+          done
+          if [ -z "${endpoint_read_done}" ]; then
+            echo "ERROR: the read of the endpoint ${ENDPOINT_NAME} in ${ENDPOINT_REGION} of project ${PROJECT_ID} failed ${ENDPOINT_TRIES} times (gcloud's own error lines are above); tonight's setup needs the endpoint to reach the inference servers." >&2
+            exit 1
+          fi
+          read -r endpoint_address endpoint_status _ < "${endpoint_file}" || true
+          rm -f "${endpoint_file}"
+          if [[ ! "${endpoint_address}" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]]; then
+            echo "ERROR: the read of the endpoint ${ENDPOINT_NAME} in ${ENDPOINT_REGION} of project ${PROJECT_ID} gave no address; tonight's setup needs the endpoint to reach the inference servers." >&2
+            exit 1
+          fi
+          if [ "${endpoint_status}" != "${ENDPOINT_STATUS_WANTED}" ]; then
+            echo "ERROR: the endpoint ${ENDPOINT_NAME} in project ${PROJECT_ID} has ${endpoint_status:+the status }${endpoint_status:-no status}; tonight's setup needs the status ${ENDPOINT_STATUS_WANTED} to reach the inference servers." >&2
+            exit 1
+          fi
+          export EVAL_OPENAI_COMPATIBLE_API_BASE="http://${endpoint_address}${ROSTER_MODEL_PATH}"
+          export EVAL_OPENAI_COMPATIBLE_EGRESS_CIDRS="${endpoint_address}/32"
+          echo "=== Route to the inference servers: endpoint ${ENDPOINT_NAME} found in ${PROJECT_ID}, status ${ENDPOINT_STATUS_WANTED} ==="
+        fi
         run_step ./hack/ci-deploy.sh
         run_step ./hack/ci-eval-pr.sh
       resources:
@@ -10360,12 +11179,16 @@ periodics:
   # cases as eight parts (EVAL_NIGHTLY_PART); this is part writers-c, and the
   # other seven ci-kube-agents-eval-model-rotation-lane1-* jobs run the other parts on the same
   # night's setup. The calendar is one key of a Secret read by no other
-  # job, so this block names no model. The scripts it runs print the
-  # night's model, and Deck serves the log of a job's pod to anyone. So
-  # the script sends only its first line to the pod's log, and every
-  # later line to job-log.txt in the run's artifacts. Another lane is
-  # another set of eight blocks with its own lane number and its own
-  # lines in the calendar.
+  # job. A second key of that Secret lists, for each model that a setup
+  # may name on the inference servers, its path and its count of cases
+  # at once (the script's comment on the calendar says what they are).
+  # So this block names no model. The scripts it runs print the night's
+  # model, and on a night on the inference servers the server's URL too,
+  # and Deck serves the log of a job's pod to anyone. So the script
+  # sends only its first line to the pod's log, and every later line to
+  # job-log.txt in the run's artifacts. Another lane is another set of
+  # eight blocks with its own lane number and its own lines in the
+  # calendar.
   #
   # What it grades: main as the main nightly took it that night. The main
   # nightly's parts start at 00:00 UTC and each checks out main's head; this
@@ -10409,7 +11232,10 @@ periodics:
     # down (45 to 60 min with the lease tries); the cases at one run take
     # about a third of theirs, and about 2.1 times that at high effort
     # (measured once, one model): about 3 h 50 min to 4 h 10 min for the
-    # longest part, inside this limit.
+    # longest part, inside this limit. All of these times come from hosted
+    # models. No part has been timed on the inference servers: a night
+    # there runs its own count of cases at once (rotation.endpoints), and
+    # a part may reach this limit with some of its cases not run.
     timeout: 360m
     grace_period: 5m
     # Logs and artifacts go to the bucket kube-agents owns for the runs of
@@ -10507,21 +11333,61 @@ periodics:
         # line is checked here, before any download or lease, so a typo on
         # another night stops the first night after the edit. Messages name
         # nights, never models.
+        #
+        # A setup with the provider openai_compatible runs on a model of the
+        # inference servers, not of a hosted API. The job finds the route to the
+        # servers after the lease. The model must have one line in
+        # rotation.endpoints, a second key of the same Secret:
+        #   <served name> <path> <cases at once>
+        # The served name is the model's name on the servers; the calendar
+        # line's model must equal it letter for letter. The path is the base
+        # path that an OpenAI client is given for the model, with its /v1; the
+        # job checks the path's form, not the /v1. The count, 1 to 9, is for
+        # each part: the eight parts start together, so the servers get up to
+        # eight times that count of cases at once (eight cases with a count of
+        # 1), and one case can hold several model requests at once. The effort
+        # goes to the server as written; what it does there depends on the
+        # model. rotation.endpoints is read only when a lane 1 line names
+        # this provider, and such a line is checked on every night like any
+        # other: one whose model has no line there, has two lines, or has a
+        # line of another form stops every night.
         readonly ROSTER_FILE="/etc/eval-rotation/rotation.roster"
         readonly ROSTER_LANE="1"
         readonly NIGHT_FORM='^[ab]-(mon|tue|wed|thu|fri|sat|sun)$'
         readonly LANE_FORM='^[1-9]$'
         readonly MODEL_FORM='^[a-z0-9][a-z0-9._/-]{0,63}$'
+        readonly OPENAI_COMPATIBLE_MODEL_FORM='^[A-Za-z0-9][A-Za-z0-9._/-]{0,63}$'
+        readonly MODEL_LINES_FILE="/etc/eval-rotation/rotation.endpoints"
+        readonly PROVIDER_OPENAI_COMPATIBLE="openai_compatible"
+        readonly MODEL_PATH_FORM='^(/[A-Za-z0-9._-]+)+$'
+        readonly CASES_AT_ONCE_FORM='^[1-9]$'
         readonly WEEKDAYS=(mon tue wed thu fri sat sun)
         roster_fail() {
           echo "ERROR: kube-agents-eval-rotation: rotation.roster: $*" >&2
           exit 1
         }
         [ -r "${ROSTER_FILE}" ] || roster_fail "missing (the Secret or its key is not there)"
+        # Prints "<path> <cases at once>" for a model of the servers; nothing when
+        # rotation.endpoints has no line for it or the key is not there. Fails
+        # when the model's line is of another form or the model has two lines.
+        # Lines of other models are not checked.
+        path_and_count_of() {
+          local model="$1" name path cases rest found=""
+          [ -r "${MODEL_LINES_FILE}" ] || return 0
+          while read -r name path cases rest || [ -n "${name}" ]; do
+            case "${name}" in '' | \#*) continue ;; esac
+            [ "${name}" = "${model}" ] || continue
+            [ -z "${found}" ] || return 1
+            [[ "${path}" =~ ${MODEL_PATH_FORM} ]] && [[ "${cases}" =~ ${CASES_AT_ONCE_FORM} ]] && [ -z "${rest}" ] || return 1
+            found="${path} ${cases}"
+          done < <(LC_ALL=C sed -e $'1s/^\xef\xbb\xbf//' -e 's/[[:space:]]*$//' "${MODEL_LINES_FILE}")
+          [ -z "${found}" ] || echo "${found}"
+        }
         read -r iso_week iso_weekday <<< "$(date -u '+%V %u')"
         if [ $((10#${iso_week} % 2)) -eq 1 ]; then week_letter="a"; else week_letter="b"; fi
         night="${week_letter}-${WEEKDAYS[$((iso_weekday - 1))]}"
         tonight=""
+        tonight_path_and_count=""
         seen=" "
         while IFS= read -r roster_line || [ -n "${roster_line}" ]; do
           case "${roster_line}" in '' | \#*) continue ;; esac
@@ -10535,17 +11401,25 @@ periodics:
             [ -z "${line_model}" ] || roster_fail "${line_night} lane ${ROSTER_LANE}: skip takes nothing after it"
           else
             [ -n "${line_effort}" ] && [ -z "${line_rest}" ] || roster_fail "${line_night} lane ${ROSTER_LANE}: not 'night lane provider model effort' or 'night lane skip'"
-            # The providers the deploy serves on this path: gemini (the leased
-            # project's own key) and vertex_ai (the project's Workload Identity).
+            # The providers the deploy serves for these jobs: gemini (the leased
+            # project's own key), vertex_ai (the project's Workload Identity) and
+            # openai_compatible (a model of the inference servers).
             case "${line_provider}" in
-              gemini | vertex_ai) ;;
-              *) roster_fail "${line_night} lane ${ROSTER_LANE}: names a provider this job cannot serve (gemini or vertex_ai)" ;;
+              gemini | vertex_ai | "${PROVIDER_OPENAI_COMPATIBLE}") ;;
+              *) roster_fail "${line_night} lane ${ROSTER_LANE}: names a provider this job cannot serve (gemini, vertex_ai or openai_compatible)" ;;
             esac
             case "${line_effort}" in
               low | high) ;;
               *) roster_fail "${line_night} lane ${ROSTER_LANE}: names no effort (low or high)" ;;
             esac
-            [[ "${line_model}" =~ ${MODEL_FORM} ]] || roster_fail "${line_night} lane ${ROSTER_LANE}: names a model in an unexpected form"
+            # A model name under openai_compatible may hold upper case; a hosted model's is checked as before.
+            if [ "${line_provider}" = "${PROVIDER_OPENAI_COMPATIBLE}" ]; then line_model_form="${OPENAI_COMPATIBLE_MODEL_FORM}"; else line_model_form="${MODEL_FORM}"; fi
+            [[ "${line_model}" =~ ${line_model_form} ]] || roster_fail "${line_night} lane ${ROSTER_LANE}: names a model in an unexpected form"
+            if [ "${line_provider}" = "${PROVIDER_OPENAI_COMPATIBLE}" ]; then
+              line_path_and_count="$(path_and_count_of "${line_model}")" || roster_fail "${line_night} lane ${ROSTER_LANE}: its model's line in rotation.endpoints is not '<served name> <path> <cases at once>', or its model has two lines there"
+              [ -n "${line_path_and_count}" ] || roster_fail "${line_night} lane ${ROSTER_LANE}: its model has no line in rotation.endpoints (or the Secret has no such key)"
+              if [ "${line_night}" = "${night}" ]; then tonight_path_and_count="${line_path_and_count}"; fi
+            fi
           fi
           if [ "${line_night}" = "${night}" ]; then tonight="${roster_line}"; fi
         done < <(LC_ALL=C sed -e $'1s/^\xef\xbb\xbf//' -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' "${ROSTER_FILE}")
@@ -10563,6 +11437,11 @@ periodics:
         export MODEL_PROVIDER MODEL_DEFAULT_NAME
         export AGENT_MODEL_OVERRIDE="${MODEL_DEFAULT_NAME}"
         export EVAL_REASONING_EFFORT="${setup_effort}"
+        if [ "${MODEL_PROVIDER}" = "${PROVIDER_OPENAI_COMPATIBLE}" ]; then
+          # The path and the count that the check above read for tonight's line.
+          read -r ROSTER_MODEL_PATH ROSTER_CASES_AT_ONCE <<< "${tonight_path_and_count}"
+          [ -n "${ROSTER_MODEL_PATH}" ] && [ -n "${ROSTER_CASES_AT_ONCE}" ] || roster_fail "${night} lane ${ROSTER_LANE}: no path and count were kept for tonight's model"
+        fi
         # ─── End of the setup of the night ─────────────────────────────────
         # procps for pkill: cleanup() uses it to reap the heartbeat's
         # boskosctl child, and its `|| true` would swallow a missing binary.
@@ -10618,8 +11497,12 @@ periodics:
         # An earlier release read it.
         export EVAL_MODE_NEXT="1"
         # One run per case; the main nightly's parts run 6 cases at once.
+        # A model of the inference servers has its own count in
+        # rotation.endpoints, and the count is for each part. The eight
+        # parts start together, so the servers get up to eight times that
+        # count of cases at once.
         export EVAL_REPETITIONS="1"
-        export EVAL_TASK_PARALLELISM="6"
+        export EVAL_TASK_PARALLELISM="${ROSTER_CASES_AT_ONCE:-6}"
         # ─── Evidence store: not read ───────────────────────────────────────
         # EVAL_BASELINE_STORE is not set, as in post-kube-agents-eval-rc, so
         # no case is compared with a window recorded at another effort. The
@@ -10818,6 +11701,59 @@ periodics:
         # Clean up any leftover state if a previous job was hard-killed
         run_step ./hack/ci-teardown.sh || true
         run_step ./hack/ci-connection-test.sh
+        # ─── The route to the inference servers ─────────────────────────────
+        # On a night on the inference servers, the job reads the leased
+        # project's endpoint by name (it never makes one) and gives its
+        # address to hack/ci-deploy.sh in EVAL_OPENAI_COMPATIBLE_API_BASE
+        # and EVAL_OPENAI_COMPATIBLE_EGRESS_CIDRS. A project whose endpoint
+        # is missing, or is not in the status ENDPOINT_STATUS_WANTED, fails
+        # here, before the image build, and cleanup returns the lease: a
+        # night that went on would measure the route, not the model. The
+        # read runs under run_step, like every step, so a TERM or an INT
+        # during it starts cleanup without waiting for the read; cleanup
+        # ends the step's shell, and the gcloud process ends on its own.
+        # The read's answer goes to a file, and the redirection is inside
+        # the function that run_step starts: on the run_step call itself
+        # it would also take the output of a cleanup that a signal starts
+        # during the wait. A failed read is tried again, ENDPOINT_TRIES
+        # tries in all; gcloud's own error lines stay in the log.
+        if [ "${MODEL_PROVIDER}" = "${PROVIDER_OPENAI_COMPATIBLE}" ]; then
+          readonly ENDPOINT_NAME="eval-inference-psc"
+          readonly ENDPOINT_REGION="us-central1"
+          readonly ENDPOINT_STATUS_WANTED="ACCEPTED"
+          readonly ENDPOINT_TRIES=3
+          readonly ENDPOINT_PAUSE_SECONDS=30
+          endpoint_file="$(mktemp)"
+          read_endpoint() {
+            gcloud compute forwarding-rules describe "${ENDPOINT_NAME}" \
+              --project="${PROJECT_ID}" --region="${ENDPOINT_REGION}" --format='value(IPAddress,pscConnectionStatus)' > "${endpoint_file}"
+          }
+          endpoint_read_done=""
+          for endpoint_try in $(seq 1 "${ENDPOINT_TRIES}"); do
+            if run_step read_endpoint; then
+              endpoint_read_done="yes"
+              break
+            fi
+            if [ "${endpoint_try}" -lt "${ENDPOINT_TRIES}" ]; then run_step sleep "${ENDPOINT_PAUSE_SECONDS}"; fi
+          done
+          if [ -z "${endpoint_read_done}" ]; then
+            echo "ERROR: the read of the endpoint ${ENDPOINT_NAME} in ${ENDPOINT_REGION} of project ${PROJECT_ID} failed ${ENDPOINT_TRIES} times (gcloud's own error lines are above); tonight's setup needs the endpoint to reach the inference servers." >&2
+            exit 1
+          fi
+          read -r endpoint_address endpoint_status _ < "${endpoint_file}" || true
+          rm -f "${endpoint_file}"
+          if [[ ! "${endpoint_address}" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]]; then
+            echo "ERROR: the read of the endpoint ${ENDPOINT_NAME} in ${ENDPOINT_REGION} of project ${PROJECT_ID} gave no address; tonight's setup needs the endpoint to reach the inference servers." >&2
+            exit 1
+          fi
+          if [ "${endpoint_status}" != "${ENDPOINT_STATUS_WANTED}" ]; then
+            echo "ERROR: the endpoint ${ENDPOINT_NAME} in project ${PROJECT_ID} has ${endpoint_status:+the status }${endpoint_status:-no status}; tonight's setup needs the status ${ENDPOINT_STATUS_WANTED} to reach the inference servers." >&2
+            exit 1
+          fi
+          export EVAL_OPENAI_COMPATIBLE_API_BASE="http://${endpoint_address}${ROSTER_MODEL_PATH}"
+          export EVAL_OPENAI_COMPATIBLE_EGRESS_CIDRS="${endpoint_address}/32"
+          echo "=== Route to the inference servers: endpoint ${ENDPOINT_NAME} found in ${PROJECT_ID}, status ${ENDPOINT_STATUS_WANTED} ==="
+        fi
         run_step ./hack/ci-deploy.sh
         run_step ./hack/ci-eval-pr.sh
       resources:
