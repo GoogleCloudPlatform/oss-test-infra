@@ -5949,14 +5949,16 @@ periodics:
   # eight blocks with its own lane number and its own lines in the
   # calendar.
   #
-  # What it grades: main as the main nightly took it that night. The main
-  # nightly's parts start at 00:00 UTC and each checks out main's head; this
-  # job reads main's head at 00:00 UTC from GitHub's activity list, checks
-  # the tree out there, and builds and deploys it as the main nightly does.
-  # The cases are the nightly tier's (EVAL_TIER=nightly), run once each
-  # (EVAL_REPETITIONS=1), so each case can be compared with the main
-  # nightly's result on the same code. The commit is written to
-  # artifacts/night-under-test.json.
+  # What it grades: the cycle's release. A cycle is the calendar's two
+  # weeks, and every night of it runs on the same GA release of
+  # kube-agents: the newest one tagged before the cycle's first Monday, or
+  # the one rotation.release names. The job installs that release's
+  # published images and runs that release's scripts and cases (the
+  # script's "release of the cycle" step says how). The cases are the
+  # nightly tier's (EVAL_TIER=nightly), run once each (EVAL_REPETITIONS=1),
+  # so each case can be compared across the setups of one cycle, the
+  # default model's among them. The release is written to
+  # artifacts/release-under-test.json.
   #
   # Its record: the result files of each build, under this job's name in the
   # log bucket, and the job's own log in artifacts/job-log.txt there. It
@@ -5971,14 +5973,14 @@ periodics:
   # A night whose roster line is `skip` ends before any download or lease. The
   # build's colour is not the verdict: it follows the gate's rungs, not
   # each failure, and the gate was built for the main model. The
-  # verdict is a person's morning read of the eight parts: each case
-  # against the main nightly's result on the same commit, and each failure
+  # verdict is a person's read of the eight parts: each case against the
+  # other setups of the same cycle, on the same release, and each failure
   # sorted as the model's, the product's, or the setup's.
   #
   # Every night at 09:00 UTC, after the main nightly's parts have ended on
   # recent nights (their limit runs later). Horologium
   # creates the run on the cron, which is what gives Deck a ProwJob to Rerun
-  # from; a Rerun on the same UTC day runs the same setup on the same commit.
+  # from; a Rerun on the same UTC day runs the same setup on the same release.
   cluster: build-kube-agents
   cron: "0 9 * * *"
   # A Rerun pressed while the night's run is still going must queue, not
@@ -6007,7 +6009,7 @@ periodics:
     # No TestGrid tab: this job's record is its result files, stored in
     # the log bucket under this job's name.
     testgrid-create-test-group: "false"
-    description: Model rotation lane 1, part main-a of the main nightly's cases, run once each on the code the main nightly took that night, on the agent model setup a two-week calendar names for the night. The setups are listed in a Secret only these jobs read. Every night at 09:00 UTC and on Rerun. It appends nothing to the evidence store.
+    description: Model rotation lane 1, part main-a of the main nightly's cases, run once each on the release of the two-week cycle, on the agent model setup a two-week calendar names for the night. The setups are listed in a Secret only these jobs read. Every night at 09:00 UTC and on Rerun. It appends nothing to the evidence store.
   extra_refs:
   - org: gke-labs
     repo: kube-agents
@@ -6304,63 +6306,126 @@ periodics:
         BOSKOS_OWNER="${JOB_NAME}-${BUILD_ID}"
         BOSKOSCTL=(boskosctl --server-url="${BOSKOS_SERVER}" --owner-name="${BOSKOS_OWNER}")
 
-        # The code under test: main's head at 00:00 UTC today, the commit the main
-        # nightly's parts clone when they start. Main moves through the merge queue,
-        # and a queue commit carries the time the queue built it, which can be hours
-        # before it reached main; so the commit is read from GitHub's record of main's
-        # updates (the repository's activity list), not from commit dates. Resolved
-        # before the lease, so a night with nothing to test holds no project. The main
-        # nightly's pods clone about a minute after 00:00 UTC; a merge in that minute
-        # is in the main nightly and not here, and night-under-test.json records the
-        # commit for the morning read to check. The images are built from this
-        # checkout, as the main nightly builds its own. The seeded fleet is applied
-        # at 08:30 UTC from main as it is then, so a fleet change merged between
-        # 00:00 and 08:30 is in this run's fleet and not in the main nightly's.
-        readonly MAIN_ACTIVITY_URL="https://api.github.com/repos/gke-labs/kube-agents/activity?ref=refs/heads/main&per_page=100"
-        readonly MAIN_URL="https://github.com/gke-labs/kube-agents.git"
-        NIGHT_START="$(date -u +%Y-%m-%dT00:00:00Z)"
-        # The list is public: read without a token, so an expired token cannot stop
-        # the night; the bench token is tried only when the anonymous read fails (the
-        # anonymous limit is 60 reads an hour per address).
-        if ! main_activity="$(curl -fsS --retry 3 --retry-delay 10 \
-          -H "Accept: application/vnd.github+json" "${MAIN_ACTIVITY_URL}")" \
-          && ! main_activity="$(curl -fsS --retry 3 --retry-delay 10 \
-          -H "Authorization: Bearer ${BENCH_GITHUB_TOKEN}" -H "Accept: application/vnd.github+json" \
-          "${MAIN_ACTIVITY_URL}")"; then
-          echo "ERROR: GitHub's activity list for main could not be read; nothing leased" >&2
+        # ─── The release of the cycle ───────────────────────────────────────
+        # The code under test is one GA release of kube-agents for a whole
+        # cycle: the two weeks of the calendar, an A week (odd ISO week) and the
+        # B week after it, so every setup of the cycle is measured on the same
+        # code. The cycle starts on the A week's Monday at 00:00 UTC; in a year
+        # of 53 ISO weeks, week 53 is a cycle of one week and week 1 starts the
+        # next. The release is the newest GA version tag (X.Y.Z) tagged before
+        # that start, so a release published during the cycle waits for the next
+        # one, and a Rerun on any day of the cycle gets the same release. A third
+        # key of the calendar's Secret, rotation.release, overrides the rule: one
+        # line X.Y.Z names the release for as long as it is there (to step past a
+        # release that breaks the run, or to repeat a cycle); an empty key is the
+        # rule. The tag resolves to the commit whose published images the release
+        # promoted (the stamp commit's parent, as for the Validated Capabilities
+        # lane); the tree is checked out there, and RC_COMMIT_SHA makes the
+        # release's own hack/ci-deploy.sh install those images and build none.
+        # The chart, the bench, the grader, the cases and the nightly's parts are
+        # the release's.
+        #
+        # Before the lease the job checks that the release can run here: the
+        # scripts this job calls, the eight parts' case lists (the eight-part
+        # split is in 0.28.0 and later), its published images (the check
+        # hack/ci-deploy.sh repeats after the lease), and on a night whose
+        # provider is openai_compatible, that its hack/ci-deploy.sh takes the
+        # inference servers' address. A release that fails one stops the night
+        # red with nothing leased, and every night after it until the next cycle
+        # or until rotation.release names a release that passes.
+        #
+        # The seeded fleet is not the release's: it is applied at 08:30 UTC from
+        # main as it is then. So the artifact also lists the fleet files and the
+        # fixture roles (bench/tf/fleet/fixtures.json) that differ between the
+        # release and main's head: a case on such a role grades the release's
+        # expectation against main's fleet, and the read takes it as not
+        # measured that night. All of it goes to artifacts/release-under-test.json.
+        readonly KUBE_AGENTS_URL="https://github.com/gke-labs/kube-agents.git"
+        readonly RELEASE_PIN_FILE="/etc/eval-rotation/rotation.release"
+        readonly RELEASE_SERVED_BASE_VAR="EVAL_OPENAI_COMPATIBLE_API_BASE"
+        readonly RELEASE_TREE_FILES=(hack/ci-teardown.sh hack/ci-connection-test.sh hack/ci-deploy.sh hack/ci-eval-pr.sh
+          hack/eval/nightly-cases.txt hack/eval/nightly-main-b.txt hack/eval/nightly-main-c.txt hack/eval/nightly-main-d.txt
+          hack/eval/nightly-main-e.txt hack/eval/nightly-writers-b.txt hack/eval/nightly-writers-c.txt)
+        readonly FLEET_PATHS=(bench/tf/fleet hack/fleet-fixture-state.py)
+        readonly FLEET_FIXTURES="bench/tf/fleet/fixtures.json"
+        readonly DAY_SECONDS=86400
+        readonly WEEK_DAYS=7
+        readonly RELEASE_IMAGE_REGISTRY="us-docker.pkg.dev/kube-agents-prow/kube-agents-candidates"
+        release_fail() {
+          echo "ERROR: release of the cycle: $*; nothing leased" >&2
           exit 1
-        fi
-        # Newest first in the list; the id breaks a tie between two updates in one second.
-        if ! NIGHT_COMMIT="$(jq -r --arg start "${NIGHT_START}" \
-          '[.[] | select(.timestamp < $start)] | max_by([.timestamp, .id]) | .after // empty' <<< "${main_activity}")"; then
-          echo "ERROR: GitHub's activity list for main is not the expected JSON; nothing leased" >&2
-          exit 1
-        fi
-        if ! [[ "${NIGHT_COMMIT}" =~ ^[0-9a-f]{40}$ ]]; then
-          echo "ERROR: the activity list names no update of main before ${NIGHT_START}; nothing leased" >&2
-          exit 1
-        fi
+        }
+        read -r now_seconds now_week now_weekday <<< "$(date -u '+%s %V %u')"
+        cycle_offset_days=$((now_weekday - 1))
+        if [ $((10#${now_week} % 2)) -eq 0 ]; then cycle_offset_days=$((cycle_offset_days + WEEK_DAYS)); fi
+        CYCLE_START_SECONDS=$((now_seconds - now_seconds % DAY_SECONDS - cycle_offset_days * DAY_SECONDS))
+        CYCLE_START="$(date -u -d "@${CYCLE_START_SECONDS}" '+%Y-%m-%dT%H:%M:%SZ')"
+        MAIN_HEAD="$(git rev-parse HEAD)"
         # By URL: clonerefs builds the checkout with `git init` and a fetch by
         # URL, so it has no remote named origin.
-        if ! git fetch --quiet "${MAIN_URL}" main; then
-          echo "ERROR: could not fetch main; nothing leased" >&2
-          exit 1
+        git fetch --quiet --tags "${KUBE_AGENTS_URL}" || release_fail "could not fetch kube-agents' tags"
+        # Main's helpers, read before the checkout moves: GA_TAG_SHAPE_REGEX,
+        # resolve_source_image_commit, check_commit_images_exist, get_registry_prefix.
+        # shellcheck source=/dev/null
+        source scripts/release/common.sh
+        # The images of a release's source commit are in the candidate repository; since
+        # 0.53.0 the commit tags are no longer on GHCR. The image check below and the
+        # release's own hack/ci-deploy.sh both read REGISTRY_PREFIX.
+        export REGISTRY_PREFIX="${RELEASE_IMAGE_REGISTRY}"
+        RELEASE_TAG=""
+        if [ -r "${RELEASE_PIN_FILE}" ]; then
+          release_pin="$(LC_ALL=C sed -e $'1s/^\xef\xbb\xbf//' -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' -e '/^$/d' "${RELEASE_PIN_FILE}")"
+          if [ -n "${release_pin}" ]; then
+            [[ "${release_pin}" =~ ${GA_TAG_SHAPE_REGEX} ]] || release_fail "rotation.release is not one GA version (one line X.Y.Z)"
+            git rev-parse -q --verify "refs/tags/${release_pin}^{commit}" > /dev/null || release_fail "rotation.release names ${release_pin}, which has no tag"
+            RELEASE_TAG="${release_pin}"
+            RELEASE_CHOSEN_BY="rotation.release"
+          fi
         fi
-        if ! git merge-base --is-ancestor "${NIGHT_COMMIT}" FETCH_HEAD; then
-          echo "ERROR: ${NIGHT_COMMIT} is not on main; nothing leased" >&2
-          exit 1
+        if [ -z "${RELEASE_TAG}" ]; then
+          tags_before_start="$(git for-each-ref --format='%(creatordate:unix) %(refname:strip=2)' 'refs/tags/' \
+            | awk -v start="${CYCLE_START_SECONDS}" '$1 < start { print $2 }')"
+          RELEASE_TAG="$(grep -E "${GA_TAG_SHAPE_REGEX}" <<< "${tags_before_start}" \
+            | LC_ALL=C sort -t. -k1,1n -k2,2n -k3,3n | tail -n 1 || true)"
+          [ -n "${RELEASE_TAG}" ] || release_fail "no GA release was tagged before the cycle's start, ${CYCLE_START}"
+          RELEASE_CHOSEN_BY="newest GA release tagged before the cycle's start"
         fi
-        echo "=== Code under test: main at ${NIGHT_START}, ${NIGHT_COMMIT} ==="
+        RELEASE_COMMIT="$(resolve_source_image_commit "${RELEASE_TAG}")" || release_fail "${RELEASE_TAG} resolves to no commit"
+        [[ "${RELEASE_COMMIT}" =~ ^[0-9a-f]{40}$ ]] || release_fail "${RELEASE_TAG} resolves to no commit"
+        for release_file in "${RELEASE_TREE_FILES[@]}"; do
+          git cat-file -e "${RELEASE_COMMIT}:${release_file}" 2> /dev/null || release_fail "release ${RELEASE_TAG} has no ${release_file}"
+        done
+        if [ "${MODEL_PROVIDER}" = "${PROVIDER_OPENAI_COMPATIBLE}" ]; then
+          git grep -qF "${RELEASE_SERVED_BASE_VAR}" "${RELEASE_COMMIT}" -- hack/ci-deploy.sh \
+            || release_fail "release ${RELEASE_TAG}'s hack/ci-deploy.sh does not take the inference servers' address (${RELEASE_SERVED_BASE_VAR}), which tonight's setup needs"
+        fi
+        check_commit_images_exist "${RELEASE_COMMIT}" \
+          || release_fail "release ${RELEASE_TAG} has no complete set of published images at ${RELEASE_COMMIT} in $(get_registry_prefix)"
+        fleet_files="$(git diff --name-only "${RELEASE_COMMIT}" "${MAIN_HEAD}" -- "${FLEET_PATHS[@]}" | jq -R . | jq -sc .)"
+        # null when either side has no fixtures.json with a roles map.
+        fleet_roles="$(jq -nc --slurpfile r <(git show "${RELEASE_COMMIT}:${FLEET_FIXTURES}" 2> /dev/null || true) \
+          --slurpfile m <(git show "${MAIN_HEAD}:${FLEET_FIXTURES}" 2> /dev/null || true) \
+          'if ($r | length) == 1 and ($m | length) == 1 and ($r[0].roles | type) == "object" and ($m[0].roles | type) == "object"
+           then [($r[0].roles + $m[0].roles) | keys[] as $k | select($r[0].roles[$k] != $m[0].roles[$k]) | $k]
+           else null end' 2> /dev/null || echo null)"
+        echo "=== Release of the cycle: ${RELEASE_TAG} (${RELEASE_CHOSEN_BY}), images at ${RELEASE_COMMIT}; cycle from ${CYCLE_START} ==="
+        echo "=== Fleet against main ${MAIN_HEAD}: $(jq length <<< "${fleet_files}") file(s), roles that differ: $(jq -c . <<< "${fleet_roles}") ==="
         mkdir -p "${ARTIFACTS:-/logs/artifacts}"
-        printf '{"commit": "%s", "main_at": "%s", "source": "github activity list"}\n' "${NIGHT_COMMIT}" "${NIGHT_START}" \
-          > "${ARTIFACTS:-/logs/artifacts}/night-under-test.json"
-        git checkout --quiet --detach "${NIGHT_COMMIT}"
+        jq -n --arg night "${night}" --arg release "${RELEASE_TAG}" --arg commit "${RELEASE_COMMIT}" \
+          --arg cycle_start "${CYCLE_START}" --arg chosen_by "${RELEASE_CHOSEN_BY}" --arg registry "$(get_registry_prefix)" \
+          --arg main_commit "${MAIN_HEAD}" --argjson fleet_files "${fleet_files}" --argjson fleet_roles "${fleet_roles}" \
+          '{night: $night, release: $release, commit: $commit, cycle_start: $cycle_start, chosen_by: $chosen_by, registry: $registry,
+            main_commit: $main_commit, fleet_files_differing: $fleet_files, fleet_roles_differing: $fleet_roles}' \
+          > "${ARTIFACTS:-/logs/artifacts}/release-under-test.json"
+        git checkout --quiet --detach "${RELEASE_COMMIT}"
+        export RC_COMMIT_SHA="${RELEASE_COMMIT}"
+        # ─── End of the release of the cycle ───────────────────────────────
 
         echo "=== [$(date -u +'%Y-%m-%dT%H:%M:%SZ')] Leasing GCP Project from Boskos ==="
         # Three tries, one minute apart. A part that gets no project leaves its
         # cases unmeasured that night; the morning read counts the night as not
-        # measured. A Rerun after 00:00 UTC takes the next day's setup and commit,
-        # so a lost night is not run again; its setup comes back in two weeks.
+        # measured. A Rerun after 00:00 UTC takes the next day's setup, so a lost
+        # night is not run again; its setup comes back in the next cycle.
         readonly LEASE_TRIES=3
         readonly LEASE_PAUSE_SECONDS=60
         RESOURCE=""
@@ -6591,14 +6656,16 @@ periodics:
   # eight blocks with its own lane number and its own lines in the
   # calendar.
   #
-  # What it grades: main as the main nightly took it that night. The main
-  # nightly's parts start at 00:00 UTC and each checks out main's head; this
-  # job reads main's head at 00:00 UTC from GitHub's activity list, checks
-  # the tree out there, and builds and deploys it as the main nightly does.
-  # The cases are the nightly tier's (EVAL_TIER=nightly), run once each
-  # (EVAL_REPETITIONS=1), so each case can be compared with the main
-  # nightly's result on the same code. The commit is written to
-  # artifacts/night-under-test.json.
+  # What it grades: the cycle's release. A cycle is the calendar's two
+  # weeks, and every night of it runs on the same GA release of
+  # kube-agents: the newest one tagged before the cycle's first Monday, or
+  # the one rotation.release names. The job installs that release's
+  # published images and runs that release's scripts and cases (the
+  # script's "release of the cycle" step says how). The cases are the
+  # nightly tier's (EVAL_TIER=nightly), run once each (EVAL_REPETITIONS=1),
+  # so each case can be compared across the setups of one cycle, the
+  # default model's among them. The release is written to
+  # artifacts/release-under-test.json.
   #
   # Its record: the result files of each build, under this job's name in the
   # log bucket, and the job's own log in artifacts/job-log.txt there. It
@@ -6613,14 +6680,14 @@ periodics:
   # A night whose roster line is `skip` ends before any download or lease. The
   # build's colour is not the verdict: it follows the gate's rungs, not
   # each failure, and the gate was built for the main model. The
-  # verdict is a person's morning read of the eight parts: each case
-  # against the main nightly's result on the same commit, and each failure
+  # verdict is a person's read of the eight parts: each case against the
+  # other setups of the same cycle, on the same release, and each failure
   # sorted as the model's, the product's, or the setup's.
   #
   # Every night at 09:00 UTC, after the main nightly's parts have ended on
   # recent nights (their limit runs later). Horologium
   # creates the run on the cron, which is what gives Deck a ProwJob to Rerun
-  # from; a Rerun on the same UTC day runs the same setup on the same commit.
+  # from; a Rerun on the same UTC day runs the same setup on the same release.
   cluster: build-kube-agents
   cron: "0 9 * * *"
   # A Rerun pressed while the night's run is still going must queue, not
@@ -6649,7 +6716,7 @@ periodics:
     # No TestGrid tab: this job's record is its result files, stored in
     # the log bucket under this job's name.
     testgrid-create-test-group: "false"
-    description: Model rotation lane 1, part main-b of the main nightly's cases, run once each on the code the main nightly took that night, on the agent model setup a two-week calendar names for the night. The setups are listed in a Secret only these jobs read. Every night at 09:00 UTC and on Rerun. It appends nothing to the evidence store.
+    description: Model rotation lane 1, part main-b of the main nightly's cases, run once each on the release of the two-week cycle, on the agent model setup a two-week calendar names for the night. The setups are listed in a Secret only these jobs read. Every night at 09:00 UTC and on Rerun. It appends nothing to the evidence store.
   extra_refs:
   - org: gke-labs
     repo: kube-agents
@@ -6694,14 +6761,16 @@ periodics:
   # eight blocks with its own lane number and its own lines in the
   # calendar.
   #
-  # What it grades: main as the main nightly took it that night. The main
-  # nightly's parts start at 00:00 UTC and each checks out main's head; this
-  # job reads main's head at 00:00 UTC from GitHub's activity list, checks
-  # the tree out there, and builds and deploys it as the main nightly does.
-  # The cases are the nightly tier's (EVAL_TIER=nightly), run once each
-  # (EVAL_REPETITIONS=1), so each case can be compared with the main
-  # nightly's result on the same code. The commit is written to
-  # artifacts/night-under-test.json.
+  # What it grades: the cycle's release. A cycle is the calendar's two
+  # weeks, and every night of it runs on the same GA release of
+  # kube-agents: the newest one tagged before the cycle's first Monday, or
+  # the one rotation.release names. The job installs that release's
+  # published images and runs that release's scripts and cases (the
+  # script's "release of the cycle" step says how). The cases are the
+  # nightly tier's (EVAL_TIER=nightly), run once each (EVAL_REPETITIONS=1),
+  # so each case can be compared across the setups of one cycle, the
+  # default model's among them. The release is written to
+  # artifacts/release-under-test.json.
   #
   # Its record: the result files of each build, under this job's name in the
   # log bucket, and the job's own log in artifacts/job-log.txt there. It
@@ -6716,14 +6785,14 @@ periodics:
   # A night whose roster line is `skip` ends before any download or lease. The
   # build's colour is not the verdict: it follows the gate's rungs, not
   # each failure, and the gate was built for the main model. The
-  # verdict is a person's morning read of the eight parts: each case
-  # against the main nightly's result on the same commit, and each failure
+  # verdict is a person's read of the eight parts: each case against the
+  # other setups of the same cycle, on the same release, and each failure
   # sorted as the model's, the product's, or the setup's.
   #
   # Every night at 09:00 UTC, after the main nightly's parts have ended on
   # recent nights (their limit runs later). Horologium
   # creates the run on the cron, which is what gives Deck a ProwJob to Rerun
-  # from; a Rerun on the same UTC day runs the same setup on the same commit.
+  # from; a Rerun on the same UTC day runs the same setup on the same release.
   cluster: build-kube-agents
   cron: "0 9 * * *"
   # A Rerun pressed while the night's run is still going must queue, not
@@ -6752,7 +6821,7 @@ periodics:
     # No TestGrid tab: this job's record is its result files, stored in
     # the log bucket under this job's name.
     testgrid-create-test-group: "false"
-    description: Model rotation lane 1, part main-c of the main nightly's cases, run once each on the code the main nightly took that night, on the agent model setup a two-week calendar names for the night. The setups are listed in a Secret only these jobs read. Every night at 09:00 UTC and on Rerun. It appends nothing to the evidence store.
+    description: Model rotation lane 1, part main-c of the main nightly's cases, run once each on the release of the two-week cycle, on the agent model setup a two-week calendar names for the night. The setups are listed in a Secret only these jobs read. Every night at 09:00 UTC and on Rerun. It appends nothing to the evidence store.
   extra_refs:
   - org: gke-labs
     repo: kube-agents
@@ -6797,14 +6866,16 @@ periodics:
   # eight blocks with its own lane number and its own lines in the
   # calendar.
   #
-  # What it grades: main as the main nightly took it that night. The main
-  # nightly's parts start at 00:00 UTC and each checks out main's head; this
-  # job reads main's head at 00:00 UTC from GitHub's activity list, checks
-  # the tree out there, and builds and deploys it as the main nightly does.
-  # The cases are the nightly tier's (EVAL_TIER=nightly), run once each
-  # (EVAL_REPETITIONS=1), so each case can be compared with the main
-  # nightly's result on the same code. The commit is written to
-  # artifacts/night-under-test.json.
+  # What it grades: the cycle's release. A cycle is the calendar's two
+  # weeks, and every night of it runs on the same GA release of
+  # kube-agents: the newest one tagged before the cycle's first Monday, or
+  # the one rotation.release names. The job installs that release's
+  # published images and runs that release's scripts and cases (the
+  # script's "release of the cycle" step says how). The cases are the
+  # nightly tier's (EVAL_TIER=nightly), run once each (EVAL_REPETITIONS=1),
+  # so each case can be compared across the setups of one cycle, the
+  # default model's among them. The release is written to
+  # artifacts/release-under-test.json.
   #
   # Its record: the result files of each build, under this job's name in the
   # log bucket, and the job's own log in artifacts/job-log.txt there. It
@@ -6819,14 +6890,14 @@ periodics:
   # A night whose roster line is `skip` ends before any download or lease. The
   # build's colour is not the verdict: it follows the gate's rungs, not
   # each failure, and the gate was built for the main model. The
-  # verdict is a person's morning read of the eight parts: each case
-  # against the main nightly's result on the same commit, and each failure
+  # verdict is a person's read of the eight parts: each case against the
+  # other setups of the same cycle, on the same release, and each failure
   # sorted as the model's, the product's, or the setup's.
   #
   # Every night at 09:00 UTC, after the main nightly's parts have ended on
   # recent nights (their limit runs later). Horologium
   # creates the run on the cron, which is what gives Deck a ProwJob to Rerun
-  # from; a Rerun on the same UTC day runs the same setup on the same commit.
+  # from; a Rerun on the same UTC day runs the same setup on the same release.
   cluster: build-kube-agents
   cron: "0 9 * * *"
   # A Rerun pressed while the night's run is still going must queue, not
@@ -6855,7 +6926,7 @@ periodics:
     # No TestGrid tab: this job's record is its result files, stored in
     # the log bucket under this job's name.
     testgrid-create-test-group: "false"
-    description: Model rotation lane 1, part main-d of the main nightly's cases, run once each on the code the main nightly took that night, on the agent model setup a two-week calendar names for the night. The setups are listed in a Secret only these jobs read. Every night at 09:00 UTC and on Rerun. It appends nothing to the evidence store.
+    description: Model rotation lane 1, part main-d of the main nightly's cases, run once each on the release of the two-week cycle, on the agent model setup a two-week calendar names for the night. The setups are listed in a Secret only these jobs read. Every night at 09:00 UTC and on Rerun. It appends nothing to the evidence store.
   extra_refs:
   - org: gke-labs
     repo: kube-agents
@@ -6900,14 +6971,16 @@ periodics:
   # eight blocks with its own lane number and its own lines in the
   # calendar.
   #
-  # What it grades: main as the main nightly took it that night. The main
-  # nightly's parts start at 00:00 UTC and each checks out main's head; this
-  # job reads main's head at 00:00 UTC from GitHub's activity list, checks
-  # the tree out there, and builds and deploys it as the main nightly does.
-  # The cases are the nightly tier's (EVAL_TIER=nightly), run once each
-  # (EVAL_REPETITIONS=1), so each case can be compared with the main
-  # nightly's result on the same code. The commit is written to
-  # artifacts/night-under-test.json.
+  # What it grades: the cycle's release. A cycle is the calendar's two
+  # weeks, and every night of it runs on the same GA release of
+  # kube-agents: the newest one tagged before the cycle's first Monday, or
+  # the one rotation.release names. The job installs that release's
+  # published images and runs that release's scripts and cases (the
+  # script's "release of the cycle" step says how). The cases are the
+  # nightly tier's (EVAL_TIER=nightly), run once each (EVAL_REPETITIONS=1),
+  # so each case can be compared across the setups of one cycle, the
+  # default model's among them. The release is written to
+  # artifacts/release-under-test.json.
   #
   # Its record: the result files of each build, under this job's name in the
   # log bucket, and the job's own log in artifacts/job-log.txt there. It
@@ -6922,14 +6995,14 @@ periodics:
   # A night whose roster line is `skip` ends before any download or lease. The
   # build's colour is not the verdict: it follows the gate's rungs, not
   # each failure, and the gate was built for the main model. The
-  # verdict is a person's morning read of the eight parts: each case
-  # against the main nightly's result on the same commit, and each failure
+  # verdict is a person's read of the eight parts: each case against the
+  # other setups of the same cycle, on the same release, and each failure
   # sorted as the model's, the product's, or the setup's.
   #
   # Every night at 09:00 UTC, after the main nightly's parts have ended on
   # recent nights (their limit runs later). Horologium
   # creates the run on the cron, which is what gives Deck a ProwJob to Rerun
-  # from; a Rerun on the same UTC day runs the same setup on the same commit.
+  # from; a Rerun on the same UTC day runs the same setup on the same release.
   cluster: build-kube-agents
   cron: "0 9 * * *"
   # A Rerun pressed while the night's run is still going must queue, not
@@ -6958,7 +7031,7 @@ periodics:
     # No TestGrid tab: this job's record is its result files, stored in
     # the log bucket under this job's name.
     testgrid-create-test-group: "false"
-    description: Model rotation lane 1, part main-e of the main nightly's cases, run once each on the code the main nightly took that night, on the agent model setup a two-week calendar names for the night. The setups are listed in a Secret only these jobs read. Every night at 09:00 UTC and on Rerun. It appends nothing to the evidence store.
+    description: Model rotation lane 1, part main-e of the main nightly's cases, run once each on the release of the two-week cycle, on the agent model setup a two-week calendar names for the night. The setups are listed in a Secret only these jobs read. Every night at 09:00 UTC and on Rerun. It appends nothing to the evidence store.
   extra_refs:
   - org: gke-labs
     repo: kube-agents
@@ -7003,14 +7076,16 @@ periodics:
   # eight blocks with its own lane number and its own lines in the
   # calendar.
   #
-  # What it grades: main as the main nightly took it that night. The main
-  # nightly's parts start at 00:00 UTC and each checks out main's head; this
-  # job reads main's head at 00:00 UTC from GitHub's activity list, checks
-  # the tree out there, and builds and deploys it as the main nightly does.
-  # The cases are the nightly tier's (EVAL_TIER=nightly), run once each
-  # (EVAL_REPETITIONS=1), so each case can be compared with the main
-  # nightly's result on the same code. The commit is written to
-  # artifacts/night-under-test.json.
+  # What it grades: the cycle's release. A cycle is the calendar's two
+  # weeks, and every night of it runs on the same GA release of
+  # kube-agents: the newest one tagged before the cycle's first Monday, or
+  # the one rotation.release names. The job installs that release's
+  # published images and runs that release's scripts and cases (the
+  # script's "release of the cycle" step says how). The cases are the
+  # nightly tier's (EVAL_TIER=nightly), run once each (EVAL_REPETITIONS=1),
+  # so each case can be compared across the setups of one cycle, the
+  # default model's among them. The release is written to
+  # artifacts/release-under-test.json.
   #
   # Its record: the result files of each build, under this job's name in the
   # log bucket, and the job's own log in artifacts/job-log.txt there. It
@@ -7025,14 +7100,14 @@ periodics:
   # A night whose roster line is `skip` ends before any download or lease. The
   # build's colour is not the verdict: it follows the gate's rungs, not
   # each failure, and the gate was built for the main model. The
-  # verdict is a person's morning read of the eight parts: each case
-  # against the main nightly's result on the same commit, and each failure
+  # verdict is a person's read of the eight parts: each case against the
+  # other setups of the same cycle, on the same release, and each failure
   # sorted as the model's, the product's, or the setup's.
   #
   # Every night at 09:00 UTC, after the main nightly's parts have ended on
   # recent nights (their limit runs later). Horologium
   # creates the run on the cron, which is what gives Deck a ProwJob to Rerun
-  # from; a Rerun on the same UTC day runs the same setup on the same commit.
+  # from; a Rerun on the same UTC day runs the same setup on the same release.
   cluster: build-kube-agents
   cron: "0 9 * * *"
   # A Rerun pressed while the night's run is still going must queue, not
@@ -7061,7 +7136,7 @@ periodics:
     # No TestGrid tab: this job's record is its result files, stored in
     # the log bucket under this job's name.
     testgrid-create-test-group: "false"
-    description: Model rotation lane 1, part writers-a of the main nightly's cases, run once each on the code the main nightly took that night, on the agent model setup a two-week calendar names for the night. The setups are listed in a Secret only these jobs read. Every night at 09:00 UTC and on Rerun. It appends nothing to the evidence store.
+    description: Model rotation lane 1, part writers-a of the main nightly's cases, run once each on the release of the two-week cycle, on the agent model setup a two-week calendar names for the night. The setups are listed in a Secret only these jobs read. Every night at 09:00 UTC and on Rerun. It appends nothing to the evidence store.
   extra_refs:
   - org: gke-labs
     repo: kube-agents
@@ -7106,14 +7181,16 @@ periodics:
   # eight blocks with its own lane number and its own lines in the
   # calendar.
   #
-  # What it grades: main as the main nightly took it that night. The main
-  # nightly's parts start at 00:00 UTC and each checks out main's head; this
-  # job reads main's head at 00:00 UTC from GitHub's activity list, checks
-  # the tree out there, and builds and deploys it as the main nightly does.
-  # The cases are the nightly tier's (EVAL_TIER=nightly), run once each
-  # (EVAL_REPETITIONS=1), so each case can be compared with the main
-  # nightly's result on the same code. The commit is written to
-  # artifacts/night-under-test.json.
+  # What it grades: the cycle's release. A cycle is the calendar's two
+  # weeks, and every night of it runs on the same GA release of
+  # kube-agents: the newest one tagged before the cycle's first Monday, or
+  # the one rotation.release names. The job installs that release's
+  # published images and runs that release's scripts and cases (the
+  # script's "release of the cycle" step says how). The cases are the
+  # nightly tier's (EVAL_TIER=nightly), run once each (EVAL_REPETITIONS=1),
+  # so each case can be compared across the setups of one cycle, the
+  # default model's among them. The release is written to
+  # artifacts/release-under-test.json.
   #
   # Its record: the result files of each build, under this job's name in the
   # log bucket, and the job's own log in artifacts/job-log.txt there. It
@@ -7128,14 +7205,14 @@ periodics:
   # A night whose roster line is `skip` ends before any download or lease. The
   # build's colour is not the verdict: it follows the gate's rungs, not
   # each failure, and the gate was built for the main model. The
-  # verdict is a person's morning read of the eight parts: each case
-  # against the main nightly's result on the same commit, and each failure
+  # verdict is a person's read of the eight parts: each case against the
+  # other setups of the same cycle, on the same release, and each failure
   # sorted as the model's, the product's, or the setup's.
   #
   # Every night at 09:00 UTC, after the main nightly's parts have ended on
   # recent nights (their limit runs later). Horologium
   # creates the run on the cron, which is what gives Deck a ProwJob to Rerun
-  # from; a Rerun on the same UTC day runs the same setup on the same commit.
+  # from; a Rerun on the same UTC day runs the same setup on the same release.
   cluster: build-kube-agents
   cron: "0 9 * * *"
   # A Rerun pressed while the night's run is still going must queue, not
@@ -7164,7 +7241,7 @@ periodics:
     # No TestGrid tab: this job's record is its result files, stored in
     # the log bucket under this job's name.
     testgrid-create-test-group: "false"
-    description: Model rotation lane 1, part writers-b of the main nightly's cases, run once each on the code the main nightly took that night, on the agent model setup a two-week calendar names for the night. The setups are listed in a Secret only these jobs read. Every night at 09:00 UTC and on Rerun. It appends nothing to the evidence store.
+    description: Model rotation lane 1, part writers-b of the main nightly's cases, run once each on the release of the two-week cycle, on the agent model setup a two-week calendar names for the night. The setups are listed in a Secret only these jobs read. Every night at 09:00 UTC and on Rerun. It appends nothing to the evidence store.
   extra_refs:
   - org: gke-labs
     repo: kube-agents
@@ -7209,14 +7286,16 @@ periodics:
   # eight blocks with its own lane number and its own lines in the
   # calendar.
   #
-  # What it grades: main as the main nightly took it that night. The main
-  # nightly's parts start at 00:00 UTC and each checks out main's head; this
-  # job reads main's head at 00:00 UTC from GitHub's activity list, checks
-  # the tree out there, and builds and deploys it as the main nightly does.
-  # The cases are the nightly tier's (EVAL_TIER=nightly), run once each
-  # (EVAL_REPETITIONS=1), so each case can be compared with the main
-  # nightly's result on the same code. The commit is written to
-  # artifacts/night-under-test.json.
+  # What it grades: the cycle's release. A cycle is the calendar's two
+  # weeks, and every night of it runs on the same GA release of
+  # kube-agents: the newest one tagged before the cycle's first Monday, or
+  # the one rotation.release names. The job installs that release's
+  # published images and runs that release's scripts and cases (the
+  # script's "release of the cycle" step says how). The cases are the
+  # nightly tier's (EVAL_TIER=nightly), run once each (EVAL_REPETITIONS=1),
+  # so each case can be compared across the setups of one cycle, the
+  # default model's among them. The release is written to
+  # artifacts/release-under-test.json.
   #
   # Its record: the result files of each build, under this job's name in the
   # log bucket, and the job's own log in artifacts/job-log.txt there. It
@@ -7231,14 +7310,14 @@ periodics:
   # A night whose roster line is `skip` ends before any download or lease. The
   # build's colour is not the verdict: it follows the gate's rungs, not
   # each failure, and the gate was built for the main model. The
-  # verdict is a person's morning read of the eight parts: each case
-  # against the main nightly's result on the same commit, and each failure
+  # verdict is a person's read of the eight parts: each case against the
+  # other setups of the same cycle, on the same release, and each failure
   # sorted as the model's, the product's, or the setup's.
   #
   # Every night at 09:00 UTC, after the main nightly's parts have ended on
   # recent nights (their limit runs later). Horologium
   # creates the run on the cron, which is what gives Deck a ProwJob to Rerun
-  # from; a Rerun on the same UTC day runs the same setup on the same commit.
+  # from; a Rerun on the same UTC day runs the same setup on the same release.
   cluster: build-kube-agents
   cron: "0 9 * * *"
   # A Rerun pressed while the night's run is still going must queue, not
@@ -7267,7 +7346,7 @@ periodics:
     # No TestGrid tab: this job's record is its result files, stored in
     # the log bucket under this job's name.
     testgrid-create-test-group: "false"
-    description: Model rotation lane 1, part writers-c of the main nightly's cases, run once each on the code the main nightly took that night, on the agent model setup a two-week calendar names for the night. The setups are listed in a Secret only these jobs read. Every night at 09:00 UTC and on Rerun. It appends nothing to the evidence store.
+    description: Model rotation lane 1, part writers-c of the main nightly's cases, run once each on the release of the two-week cycle, on the agent model setup a two-week calendar names for the night. The setups are listed in a Secret only these jobs read. Every night at 09:00 UTC and on Rerun. It appends nothing to the evidence store.
   extra_refs:
   - org: gke-labs
     repo: kube-agents
