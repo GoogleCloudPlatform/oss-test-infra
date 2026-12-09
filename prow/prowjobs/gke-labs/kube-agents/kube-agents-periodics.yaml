@@ -6119,7 +6119,7 @@ periodics:
         # inference servers, not of a hosted API. The job finds the route to the
         # servers after the lease. The model must have one line in
         # rotation.endpoints, a second key of the same Secret:
-        #   <served name> <path> <cases at once>
+        #   <served name> <path> <cases at once> [address_key=<label>[:<port>]] [max_tokens=<n>]
         # The served name is the model's name on the servers; the calendar
         # line's model must equal it letter for letter. The path is the base
         # path that an OpenAI client is given for the model, with its /v1; the
@@ -6132,6 +6132,29 @@ periodics:
         # this provider, and such a line is checked on every night like any
         # other: one whose model has no line there, has two lines, or has a
         # line of another form stops every night.
+        #
+        # Two named fields may follow the count, in either order, each once.
+        # address_key= names a third key of the same Secret,
+        # rotation.address.<label>, with :port when the server's port is not
+        # 80: for a server outside the pool projects, whose address the job
+        # cannot read from the leased project. The label is lower-case
+        # letters, digits and hyphens. The key holds the server's IPv4
+        # address and nothing else: no scheme, no port, no second line. With
+        # the field the job reads no private route. It gives
+        # http://<address><path> to hack/ci-deploy.sh and allows that address
+        # alone, as a /32, for egress. The address has a key of its own
+        # because Prow masks the value of a mounted key in the files a run
+        # uploads only as a whole, and only when the job sets
+        # decoration_config.censor_secrets; these jobs do not set it. The
+        # job's own lines do not print the address. The key is checked on
+        # every night like the line that names it: a key that is not there,
+        # or that holds anything but one IPv4 address of a server, stops
+        # every night. max_tokens= is the output budget the install
+        # asks the model for on each request, 1 to 9999999: for a model that
+        # writes to the end of what a request allows. The job gives it to
+        # hack/ci-deploy.sh in EVAL_MAX_TOKENS, which sets the chart's
+        # litellm.maxTokens. A line without the field sets no budget, as on a
+        # hosted night.
         readonly ROSTER_FILE="/etc/eval-rotation/rotation.roster"
         readonly ROSTER_LANE="1"
         readonly NIGHT_FORM='^[ab]-(mon|tue|wed|thu|fri|sat|sun)$'
@@ -6142,33 +6165,78 @@ periodics:
         readonly PROVIDER_OPENAI_COMPATIBLE="openai_compatible"
         readonly MODEL_PATH_FORM='^(/[A-Za-z0-9._-]+)+$'
         readonly CASES_AT_ONCE_FORM='^[1-9]$'
+        readonly OCTET_FORM='(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])'
+        readonly PORT_FORM='([1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5])'
+        readonly MODEL_ADDRESS_FORM="^(${OCTET_FORM}\.){3}${OCTET_FORM}\$"
+        readonly ADDRESS_KEY_FORM="^[a-z0-9]([a-z0-9-]{0,30}[a-z0-9])?(:${PORT_FORM})?\$"
+        readonly ADDRESS_KEY_FILE_PREFIX="/etc/eval-rotation/rotation.address."
+        readonly REFUSED_ADDRESS_FORM='^(0|127|169\.254|22[4-9]|2[3-5][0-9])\.'
+        readonly ADDRESS_KEY_MISSING=2
+        readonly ADDRESS_KEY_BAD_VALUE=3
+        readonly MAX_TOKENS_FORM='^[1-9][0-9]{0,6}$'
+        readonly ADDRESS_KEY_FIELD="address_key="
+        readonly MAX_TOKENS_FIELD="max_tokens="
+        readonly NO_VALUE="-"
         readonly WEEKDAYS=(mon tue wed thu fri sat sun)
         roster_fail() {
           echo "ERROR: kube-agents-eval-rotation: rotation.roster: $*" >&2
           exit 1
         }
         [ -r "${ROSTER_FILE}" ] || roster_fail "missing (the Secret or its key is not there)"
-        # Prints "<path> <cases at once>" for a model of the servers; nothing when
-        # rotation.endpoints has no line for it or the key is not there. Fails
-        # when the model's line is of another form or the model has two lines.
-        # Lines of other models are not checked.
+        # Prints "<path> <cases at once> <address key> <max_tokens>" for a
+        # model of the servers, with NO_VALUE for a named field the line does
+        # not have; the address key goes with its :port when the line has one;
+        # nothing when rotation.endpoints has no line for it or the key is not
+        # there. Fails when the model's line is of another form or the model
+        # has two lines. Lines of other models are not checked.
         path_and_count_of() {
-          local model="$1" name path cases rest found=""
+          local model="$1" name path cases rest field address_key max_tokens found=""
+          local -a fields
           [ -r "${MODEL_LINES_FILE}" ] || return 0
           while read -r name path cases rest || [ -n "${name}" ]; do
             case "${name}" in '' | \#*) continue ;; esac
             [ "${name}" = "${model}" ] || continue
             [ -z "${found}" ] || return 1
-            [[ "${path}" =~ ${MODEL_PATH_FORM} ]] && [[ "${cases}" =~ ${CASES_AT_ONCE_FORM} ]] && [ -z "${rest}" ] || return 1
-            found="${path} ${cases}"
+            [[ "${path}" =~ ${MODEL_PATH_FORM} ]] && [[ "${cases}" =~ ${CASES_AT_ONCE_FORM} ]] || return 1
+            address_key=""
+            max_tokens=""
+            read -r -a fields <<< "${rest}"
+            for field in ${fields[@]+"${fields[@]}"}; do
+              case "${field}" in
+                "${ADDRESS_KEY_FIELD}"*)
+                  [ -z "${address_key}" ] && [[ "${field#"${ADDRESS_KEY_FIELD}"}" =~ ${ADDRESS_KEY_FORM} ]] || return 1
+                  address_key="${field#"${ADDRESS_KEY_FIELD}"}"
+                  ;;
+                "${MAX_TOKENS_FIELD}"*)
+                  [ -z "${max_tokens}" ] && [[ "${field#"${MAX_TOKENS_FIELD}"}" =~ ${MAX_TOKENS_FORM} ]] || return 1
+                  max_tokens="${field#"${MAX_TOKENS_FIELD}"}"
+                  ;;
+                *) return 1 ;;
+              esac
+            done
+            found="${path} ${cases} ${address_key:-${NO_VALUE}} ${max_tokens:-${NO_VALUE}}"
           done < <(LC_ALL=C sed -e $'1s/^\xef\xbb\xbf//' -e 's/[[:space:]]*$//' "${MODEL_LINES_FILE}")
           [ -z "${found}" ] || echo "${found}"
+        }
+        # Prints the address that the key rotation.address.<label> holds. Fails
+        # with ADDRESS_KEY_MISSING when the Secret has no such key, and with
+        # ADDRESS_KEY_BAD_VALUE when the key holds anything but one IPv4
+        # address (newlines at its end are allowed) or an address that is no
+        # server's: this host, loopback, link-local with the metadata server,
+        # multicast and above. The callers keep what it prints out of the log.
+        address_in_key() {
+          local label="$1" value
+          [ -f "${ADDRESS_KEY_FILE_PREFIX}${label}" ] && [ -r "${ADDRESS_KEY_FILE_PREFIX}${label}" ] || return "${ADDRESS_KEY_MISSING}"
+          value="$(< "${ADDRESS_KEY_FILE_PREFIX}${label}")"
+          [[ "${value}" =~ ${MODEL_ADDRESS_FORM} ]] && ! [[ "${value}" =~ ${REFUSED_ADDRESS_FORM} ]] || return "${ADDRESS_KEY_BAD_VALUE}"
+          echo "${value}"
         }
         read -r iso_week iso_weekday <<< "$(date -u '+%V %u')"
         if [ $((10#${iso_week} % 2)) -eq 1 ]; then week_letter="a"; else week_letter="b"; fi
         night="${week_letter}-${WEEKDAYS[$((iso_weekday - 1))]}"
         tonight=""
         tonight_path_and_count=""
+        tonight_address=""
         seen=" "
         while IFS= read -r roster_line || [ -n "${roster_line}" ]; do
           case "${roster_line}" in '' | \#*) continue ;; esac
@@ -6197,9 +6265,25 @@ periodics:
             if [ "${line_provider}" = "${PROVIDER_OPENAI_COMPATIBLE}" ]; then line_model_form="${OPENAI_COMPATIBLE_MODEL_FORM}"; else line_model_form="${MODEL_FORM}"; fi
             [[ "${line_model}" =~ ${line_model_form} ]] || roster_fail "${line_night} lane ${ROSTER_LANE}: names a model in an unexpected form"
             if [ "${line_provider}" = "${PROVIDER_OPENAI_COMPATIBLE}" ]; then
-              line_path_and_count="$(path_and_count_of "${line_model}")" || roster_fail "${line_night} lane ${ROSTER_LANE}: its model's line in rotation.endpoints is not '<served name> <path> <cases at once>', or its model has two lines there"
+              line_path_and_count="$(path_and_count_of "${line_model}")" || roster_fail "${line_night} lane ${ROSTER_LANE}: its model's line in rotation.endpoints is not '<served name> <path> <cases at once> [address_key=<label>[:<port>]] [max_tokens=<n>]', or its model has two lines there"
               [ -n "${line_path_and_count}" ] || roster_fail "${line_night} lane ${ROSTER_LANE}: its model has no line in rotation.endpoints (or the Secret has no such key)"
-              if [ "${line_night}" = "${night}" ]; then tonight_path_and_count="${line_path_and_count}"; fi
+              # The key that the line names is read on every night too. What
+              # it holds goes to no message.
+              read -r _ _ line_address_key _ <<< "${line_path_and_count}"
+              line_address=""
+              if [ "${line_address_key}" != "${NO_VALUE}" ]; then
+                key_status=0
+                line_address="$(address_in_key "${line_address_key%%:*}")" || key_status="$?"
+                case "${key_status}" in
+                  0) ;;
+                  "${ADDRESS_KEY_MISSING}") roster_fail "${line_night} lane ${ROSTER_LANE}: its model's line in rotation.endpoints names the key rotation.address.${line_address_key%%:*}, and the Secret has no such key" ;;
+                  *) roster_fail "${line_night} lane ${ROSTER_LANE}: the key rotation.address.${line_address_key%%:*}, which its model's line in rotation.endpoints names, does not hold one IPv4 address of a server and nothing else: no scheme, no port, no space, no second line (the value is not printed)" ;;
+                esac
+              fi
+              if [ "${line_night}" = "${night}" ]; then
+                tonight_path_and_count="${line_path_and_count}"
+                tonight_address="${line_address}"
+              fi
             fi
           fi
           if [ "${line_night}" = "${night}" ]; then tonight="${roster_line}"; fi
@@ -6219,9 +6303,16 @@ periodics:
         export AGENT_MODEL_OVERRIDE="${MODEL_DEFAULT_NAME}"
         export EVAL_REASONING_EFFORT="${setup_effort}"
         if [ "${MODEL_PROVIDER}" = "${PROVIDER_OPENAI_COMPATIBLE}" ]; then
-          # The path and the count that the check above read for tonight's line.
-          read -r ROSTER_MODEL_PATH ROSTER_CASES_AT_ONCE <<< "${tonight_path_and_count}"
+          # The path, the count, the address key and the output budget that
+          # the check above read for tonight's line, and the address that it
+          # read from the key. The address, the port and the budget are empty
+          # when the line does not name them; the port goes with its colon.
+          read -r ROSTER_MODEL_PATH ROSTER_CASES_AT_ONCE roster_address_key ROSTER_MAX_TOKENS <<< "${tonight_path_and_count}"
           [ -n "${ROSTER_MODEL_PATH}" ] && [ -n "${ROSTER_CASES_AT_ONCE}" ] || roster_fail "${night} lane ${ROSTER_LANE}: no path and count were kept for tonight's model"
+          ROSTER_MODEL_ADDRESS="${tonight_address}"
+          ROSTER_MODEL_PORT=""
+          case "${roster_address_key}" in *:*) ROSTER_MODEL_PORT=":${roster_address_key#*:}" ;; esac
+          if [ "${ROSTER_MAX_TOKENS}" = "${NO_VALUE}" ]; then ROSTER_MAX_TOKENS=""; fi
         fi
         # ─── End of the setup of the night ─────────────────────────────────
         # procps for pkill: cleanup() uses it to reap the heartbeat's
@@ -6378,6 +6469,23 @@ periodics:
           > "${ARTIFACTS:-/logs/artifacts}/night-under-test.json"
         git checkout --quiet --detach "${NIGHT_COMMIT}"
 
+        # ─── The output budget: checked before the lease ────────────────────
+        # The output budget that rotation.endpoints names for tonight's model
+        # goes to hack/ci-deploy.sh in MAX_TOKENS_VAR. A tree whose
+        # hack/ci-deploy.sh does not mention that variable stops the night
+        # here, with nothing leased: the night would run with no budget and
+        # nothing would say so. The check is for the name alone.
+        readonly MAX_TOKENS_VAR="EVAL_MAX_TOKENS"
+        if [ -n "${ROSTER_MAX_TOKENS:-}" ]; then
+          if ! grep -qF "${MAX_TOKENS_VAR}" hack/ci-deploy.sh; then
+            echo "ERROR: rotation.endpoints names an output budget (max_tokens) for tonight's model, and hack/ci-deploy.sh of the code under test does not mention ${MAX_TOKENS_VAR}; the night would run with no budget. A line without max_tokens= runs without one; nothing leased" >&2
+            exit 1
+          fi
+          export "${MAX_TOKENS_VAR}=${ROSTER_MAX_TOKENS}"
+          echo "=== Output budget: max_tokens ${ROSTER_MAX_TOKENS}, from rotation.endpoints ==="
+        fi
+        # ─── End of the output budget ───────────────────────────────────────
+
         echo "=== [$(date -u +'%Y-%m-%dT%H:%M:%SZ')] Leasing GCP Project from Boskos ==="
         # Three tries, one minute apart. A part that gets no project leaves its
         # cases unmeasured that night; the morning read counts the night as not
@@ -6498,7 +6606,16 @@ periodics:
         # it would also take the output of a cleanup that a signal starts
         # during the wait. A failed read is tried again, ENDPOINT_TRIES
         # tries in all; gcloud's own error lines stay in the log.
-        if [ "${MODEL_PROVIDER}" = "${PROVIDER_OPENAI_COMPATIBLE}" ]; then
+        #
+        # A server whose address rotation.endpoints names by a key is not
+        # behind the project's endpoint: the job reads no route and gives
+        # the key's address to hack/ci-deploy.sh in the same two variables.
+        if [ "${MODEL_PROVIDER}" = "${PROVIDER_OPENAI_COMPATIBLE}" ] && [ -n "${ROSTER_MODEL_ADDRESS:-}" ]; then
+          export EVAL_OPENAI_COMPATIBLE_API_BASE="http://${ROSTER_MODEL_ADDRESS}${ROSTER_MODEL_PORT:-}${ROSTER_MODEL_PATH}"
+          export EVAL_OPENAI_COMPATIBLE_EGRESS_CIDRS="${ROSTER_MODEL_ADDRESS}/32"
+          echo "=== Route to the model server: the address in the Secret key that rotation.endpoints names for tonight's model ==="
+        fi
+        if [ "${MODEL_PROVIDER}" = "${PROVIDER_OPENAI_COMPATIBLE}" ] && [ -z "${ROSTER_MODEL_ADDRESS:-}" ]; then
           readonly ENDPOINT_NAME="eval-inference-psc"
           readonly ENDPOINT_REGION="us-central1"
           readonly ENDPOINT_STATUS_WANTED="ACCEPTED"
