@@ -1259,6 +1259,17 @@ periodics:
         # first, or this job reds at the deploy's refusal). bench-gate reads
         # the inject transport as the version key's next mode.
         export EVAL_MODE_NEXT="1"
+        # ─── Where the release's commit images are ───────────────────────────
+        # The release's images by commit tag, which hack/ci-deploy.sh checks
+        # (check_commit_images_exist) and installs from: since
+        # gke-labs/kube-agents#7411 (first release 0.53.0) CI no longer pushes
+        # commit-tagged images to GHCR, so unset, the check reads
+        # ghcr.io/gke-labs/kube-agents and fails. The candidate repository
+        # holds the releases' commit images, as post-kube-agents-eval-rc
+        # reads them. Needs this job's identity (eval-baseline-recorder) to
+        # hold roles/artifactregistry.reader on that repository; the leased
+        # pool projects' nodes already pull from it.
+        export REGISTRY_PREFIX="us-docker.pkg.dev/kube-agents-prow/kube-agents-candidates"
         # ─── The agent model: the `nightly` pair of the eval-model Secret ─────────
         # The nightlies' pair, which every nightly and weekly periodic reads;
         # the gate's record is built from these runs, so `gate.name` must name
@@ -1591,6 +1602,17 @@ periodics:
         # first, or this job reds at the deploy's refusal). bench-gate reads
         # the inject transport as the version key's next mode.
         export EVAL_MODE_NEXT="1"
+        # ─── Where the release's commit images are ───────────────────────────
+        # The release's images by commit tag, which hack/ci-deploy.sh checks
+        # (check_commit_images_exist) and installs from: since
+        # gke-labs/kube-agents#7411 (first release 0.53.0) CI no longer pushes
+        # commit-tagged images to GHCR, so unset, the check reads
+        # ghcr.io/gke-labs/kube-agents and fails. The candidate repository
+        # holds the releases' commit images, as post-kube-agents-eval-rc
+        # reads them. Needs this job's identity (eval-baseline-recorder) to
+        # hold roles/artifactregistry.reader on that repository; the leased
+        # pool projects' nodes already pull from it.
+        export REGISTRY_PREFIX="us-docker.pkg.dev/kube-agents-prow/kube-agents-candidates"
         # ─── The agent model: the `nightly` pair of the eval-model Secret ─────────
         # The nightlies' pair, which every nightly and weekly periodic reads;
         # the gate's record is built from these runs, so `gate.name` must name
