@@ -7480,7 +7480,7 @@ periodics:
     # prerequisites of this file (kube-agents docs/designs/sized-test-fleet.md).
     serviceAccountName: sized-fleet-runner
     containers:
-    - image: gcr.io/k8s-staging-test-infra/kubekins-e2e:latest-1.32
+    - image: gcr.io/k8s-staging-test-infra/kubekins-e2e:latest-1.34
       command:
       - hack/ci-scale-nightly.sh
       env:
@@ -7527,7 +7527,7 @@ periodics:
   spec:
     serviceAccountName: sized-fleet-runner
     containers:
-    - image: gcr.io/k8s-staging-test-infra/kubekins-e2e:latest-1.32
+    - image: gcr.io/k8s-staging-test-infra/kubekins-e2e:latest-1.34
       command:
       - hack/ci-scale-nightly.sh
       env:
