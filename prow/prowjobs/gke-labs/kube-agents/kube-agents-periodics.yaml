@@ -5597,10 +5597,13 @@ periodics:
   # them on the commit the newest recording night ran (main when no record
   # names one), through a proxy in replay mode, to measure how much of a run
   # replay serves and whether each replayed conversation gets the verdict of
-  # the night it came from. It gates nothing: hack/ci-eval-pr.sh runs
-  # hack/eval/replay-lane-cases.txt under EVAL_REPLAY_LANE=true, with no tier,
-  # no evidence store and no dashboard publish, and the collector uploads the
-  # lane's report under replay-shadow/replay-lane/ in
+  # the night it came from. It gates nothing: under EVAL_REPLAY_LANE=true,
+  # hack/ci-eval-pr.sh runs every case in hack/eval/presubmit-cases.txt plus
+  # the extras in hack/eval/replay-lane-cases.txt, less the safety cases in
+  # hack/eval/replay-lane-safety-cases.txt, which run live and then replayed
+  # (gke-labs/kube-agents#7724), with no tier, no evidence store and no
+  # dashboard publish, and the collector uploads the lane's report under
+  # replay-shadow/replay-lane/ in
   # gs://kube-agents-replay-shadow. Otherwise it copies
   # ci-kube-agents-eval-nightly: the same Boskos lease, provisioning, deploy,
   # spec.mode next and model pair, so its requests are the ones the nightlies
@@ -5617,10 +5620,11 @@ periodics:
   max_concurrency: 1
   decorate: true
   decoration_config:
-    # Eight cases at the script's three repetitions, on a fresh install: about
-    # the presubmit's shape, whose next-mode runs fit 360m, and most model
-    # calls are served from the cache. 300m leaves the lease free before the
-    # working day's presubmits.
+    # The presubmit's cases at the script's three repetitions, on a fresh
+    # install, plus each safety case's live arm: about the presubmit's shape,
+    # whose next-mode runs fit 360m, and most model calls are served from the
+    # cache. The matrix grows and shrinks with hack/eval/presubmit-cases.txt.
+    # 300m leaves the lease free before the working day's presubmits.
     timeout: 300m
     grace_period: 5m
     # Logs and artifacts go to a bucket kube-agents owns, NOT the cluster
@@ -5717,7 +5721,9 @@ periodics:
         export EVAL_GITHUB_APP_ID="4675512"
         export REQUIRE_CACHE="true"
         # ─── The replay lane ─────────────────────────────────────────────────
-        # Replaces the tier: hack/ci-eval-pr.sh takes hack/eval/replay-lane-cases.txt
+        # Replaces the tier: hack/ci-eval-pr.sh derives the matrix from
+        # hack/eval/presubmit-cases.txt, hack/eval/replay-lane-cases.txt and
+        # hack/eval/replay-lane-safety-cases.txt (replay_lane_matrix there)
         # and refuses the lane with EVAL_TIER or EVAL_FORGE set. No
         # EVAL_NIGHTLY_PART or EVAL_BASELINE_STORE either: the lane records
         # nothing as main's history.
@@ -5748,7 +5754,7 @@ periodics:
         : "${MODEL_DEFAULT_NAME:?eval-model Secret: nightly.name is missing or empty}"
         export MODEL_PROVIDER MODEL_DEFAULT_NAME
         export AGENT_MODEL_OVERRIDE="${MODEL_DEFAULT_NAME}"
-        # The presubmit's fan-out: the lane is eight cases.
+        # The presubmit's fan-out: the lane runs the presubmit's cases.
         export EVAL_TASK_PARALLELISM="4"
         # ─── Ensure boskosctl is available (pinned version) ─────────────────────────
         # Named once, used by both the GCS fast path and the fallback below.
