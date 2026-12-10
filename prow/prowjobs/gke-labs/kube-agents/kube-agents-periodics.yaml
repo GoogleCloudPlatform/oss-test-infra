@@ -328,13 +328,9 @@ periodics:
       - |
         set -euo pipefail
         command -v gke-gcloud-auth-plugin >/dev/null
-        # Pinned and retried: a download error on a release artefact otherwise
-        # reds the run before it starts (gke-labs/kube-agents#7791).
-        for attempt in 1 2 3; do
-          curl --proto '=https' --tlsv1.2 -fsSL https://get.opentofu.org/install-opentofu.sh -o install-opentofu.sh && chmod +x install-opentofu.sh && ./install-opentofu.sh --install-method standalone --opentofu-version 1.13.11 && break
-          echo "OpenTofu install attempt ${attempt}/3 failed" >&2
-          sleep 10
-        done
+        # kube-agents' own installer: one pinned version, checked against a pinned
+        # sha256, no third-party script (gke-labs/kube-agents#8667).
+        bash ./hack/install-opentofu.sh
         tofu version
         # clonerefs builds the checkout with `git init` and a fetch by URL, so
         # it has no remote; --stop-when-moved fetches `origin main` by name and
@@ -474,13 +470,9 @@ periodics:
         command -v gke-gcloud-auth-plugin >/dev/null
         curl -LsSf https://astral.sh/uv/install.sh | sh
         export PATH="$HOME/.local/bin:$PATH"
-        # Pinned and retried: a download error on a release artefact otherwise
-        # reds the run before it starts (gke-labs/kube-agents#7791).
-        for attempt in 1 2 3; do
-          curl --proto '=https' --tlsv1.2 -fsSL https://get.opentofu.org/install-opentofu.sh -o install-opentofu.sh && chmod +x install-opentofu.sh && ./install-opentofu.sh --install-method standalone --opentofu-version 1.13.11 && break
-          echo "OpenTofu install attempt ${attempt}/3 failed" >&2
-          sleep 10
-        done
+        # kube-agents' own installer: one pinned version, checked against a pinned
+        # sha256, no third-party script (gke-labs/kube-agents#8667).
+        bash ./hack/install-opentofu.sh
         tofu version
         export GEMINI_API_KEY="$(cat /etc/gemini-secret/GEMINI_API_KEY)"
         # The bench verifier reads back the GitHub ledger issue the run
@@ -912,13 +904,9 @@ periodics:
         command -v gke-gcloud-auth-plugin >/dev/null
         curl -LsSf https://astral.sh/uv/install.sh | sh
         export PATH="$HOME/.local/bin:$PATH"
-        # Pinned and retried: a download error on a release artefact otherwise
-        # reds the run before it starts (gke-labs/kube-agents#7791).
-        for attempt in 1 2 3; do
-          curl --proto '=https' --tlsv1.2 -fsSL https://get.opentofu.org/install-opentofu.sh -o install-opentofu.sh && chmod +x install-opentofu.sh && ./install-opentofu.sh --install-method standalone --opentofu-version 1.13.11 && break
-          echo "OpenTofu install attempt ${attempt}/3 failed" >&2
-          sleep 10
-        done
+        # kube-agents' own installer: one pinned version, checked against a pinned
+        # sha256, no third-party script (gke-labs/kube-agents#8667).
+        bash ./hack/install-opentofu.sh
         tofu version
         export GEMINI_API_KEY="$(cat /etc/gemini-secret/GEMINI_API_KEY)"
         # The bench verifier reads back the GitHub ledger issue the run
@@ -1279,13 +1267,9 @@ periodics:
         command -v gke-gcloud-auth-plugin >/dev/null
         curl -LsSf https://astral.sh/uv/install.sh | sh
         export PATH="$HOME/.local/bin:$PATH"
-        # Pinned and retried: a download error on a release artefact otherwise
-        # reds the run before it starts (gke-labs/kube-agents#7791).
-        for attempt in 1 2 3; do
-          curl --proto '=https' --tlsv1.2 -fsSL https://get.opentofu.org/install-opentofu.sh -o install-opentofu.sh && chmod +x install-opentofu.sh && ./install-opentofu.sh --install-method standalone --opentofu-version 1.13.11 && break
-          echo "OpenTofu install attempt ${attempt}/3 failed" >&2
-          sleep 10
-        done
+        # kube-agents' own installer: one pinned version, checked against a pinned
+        # sha256, no third-party script (gke-labs/kube-agents#8667).
+        bash ./hack/install-opentofu.sh
         tofu version
         export GEMINI_API_KEY="$(cat /etc/gemini-secret/GEMINI_API_KEY)"
         # The bench verifier reads back the GitHub ledger issue the run
@@ -1622,13 +1606,9 @@ periodics:
         command -v gke-gcloud-auth-plugin >/dev/null
         curl -LsSf https://astral.sh/uv/install.sh | sh
         export PATH="$HOME/.local/bin:$PATH"
-        # Pinned and retried: a download error on a release artefact otherwise
-        # reds the run before it starts (gke-labs/kube-agents#7791).
-        for attempt in 1 2 3; do
-          curl --proto '=https' --tlsv1.2 -fsSL https://get.opentofu.org/install-opentofu.sh -o install-opentofu.sh && chmod +x install-opentofu.sh && ./install-opentofu.sh --install-method standalone --opentofu-version 1.13.11 && break
-          echo "OpenTofu install attempt ${attempt}/3 failed" >&2
-          sleep 10
-        done
+        # kube-agents' own installer: one pinned version, checked against a pinned
+        # sha256, no third-party script (gke-labs/kube-agents#8667).
+        bash ./hack/install-opentofu.sh
         tofu version
         export GEMINI_API_KEY="$(cat /etc/gemini-secret/GEMINI_API_KEY)"
         # The bench verifier reads back the GitHub ledger issue the run
@@ -2022,13 +2002,9 @@ periodics:
         command -v gke-gcloud-auth-plugin >/dev/null
         curl -LsSf https://astral.sh/uv/install.sh | sh
         export PATH="$HOME/.local/bin:$PATH"
-        # Pinned and retried: a download error on a release artefact otherwise
-        # reds the run before it starts (gke-labs/kube-agents#7791).
-        for attempt in 1 2 3; do
-          curl --proto '=https' --tlsv1.2 -fsSL https://get.opentofu.org/install-opentofu.sh -o install-opentofu.sh && chmod +x install-opentofu.sh && ./install-opentofu.sh --install-method standalone --opentofu-version 1.13.11 && break
-          echo "OpenTofu install attempt ${attempt}/3 failed" >&2
-          sleep 10
-        done
+        # kube-agents' own installer: one pinned version, checked against a pinned
+        # sha256, no third-party script (gke-labs/kube-agents#8667).
+        bash ./hack/install-opentofu.sh
         tofu version
         export GEMINI_API_KEY="$(cat /etc/gemini-secret/GEMINI_API_KEY)"
         # The bench verifier reads back the GitHub ledger issue the run
@@ -2398,13 +2374,9 @@ periodics:
         command -v gke-gcloud-auth-plugin >/dev/null
         curl -LsSf https://astral.sh/uv/install.sh | sh
         export PATH="$HOME/.local/bin:$PATH"
-        # Pinned and retried: a download error on a release artefact otherwise
-        # reds the run before it starts (gke-labs/kube-agents#7791).
-        for attempt in 1 2 3; do
-          curl --proto '=https' --tlsv1.2 -fsSL https://get.opentofu.org/install-opentofu.sh -o install-opentofu.sh && chmod +x install-opentofu.sh && ./install-opentofu.sh --install-method standalone --opentofu-version 1.13.11 && break
-          echo "OpenTofu install attempt ${attempt}/3 failed" >&2
-          sleep 10
-        done
+        # kube-agents' own installer: one pinned version, checked against a pinned
+        # sha256, no third-party script (gke-labs/kube-agents#8667).
+        bash ./hack/install-opentofu.sh
         tofu version
         export GEMINI_API_KEY="$(cat /etc/gemini-secret/GEMINI_API_KEY)"
         # The bench verifier reads back the GitHub ledger issue the run
@@ -2774,13 +2746,9 @@ periodics:
         command -v gke-gcloud-auth-plugin >/dev/null
         curl -LsSf https://astral.sh/uv/install.sh | sh
         export PATH="$HOME/.local/bin:$PATH"
-        # Pinned and retried: a download error on a release artefact otherwise
-        # reds the run before it starts (gke-labs/kube-agents#7791).
-        for attempt in 1 2 3; do
-          curl --proto '=https' --tlsv1.2 -fsSL https://get.opentofu.org/install-opentofu.sh -o install-opentofu.sh && chmod +x install-opentofu.sh && ./install-opentofu.sh --install-method standalone --opentofu-version 1.13.11 && break
-          echo "OpenTofu install attempt ${attempt}/3 failed" >&2
-          sleep 10
-        done
+        # kube-agents' own installer: one pinned version, checked against a pinned
+        # sha256, no third-party script (gke-labs/kube-agents#8667).
+        bash ./hack/install-opentofu.sh
         tofu version
         export GEMINI_API_KEY="$(cat /etc/gemini-secret/GEMINI_API_KEY)"
         # The bench verifier reads back the GitHub ledger issue the run
@@ -3123,13 +3091,9 @@ periodics:
         command -v gke-gcloud-auth-plugin >/dev/null
         curl -LsSf https://astral.sh/uv/install.sh | sh
         export PATH="$HOME/.local/bin:$PATH"
-        # Pinned and retried: a download error on a release artefact otherwise
-        # reds the run before it starts (gke-labs/kube-agents#7791).
-        for attempt in 1 2 3; do
-          curl --proto '=https' --tlsv1.2 -fsSL https://get.opentofu.org/install-opentofu.sh -o install-opentofu.sh && chmod +x install-opentofu.sh && ./install-opentofu.sh --install-method standalone --opentofu-version 1.13.11 && break
-          echo "OpenTofu install attempt ${attempt}/3 failed" >&2
-          sleep 10
-        done
+        # kube-agents' own installer: one pinned version, checked against a pinned
+        # sha256, no third-party script (gke-labs/kube-agents#8667).
+        bash ./hack/install-opentofu.sh
         tofu version
         export GEMINI_API_KEY="$(cat /etc/gemini-secret/GEMINI_API_KEY)"
         # The bench verifier reads back the GitHub ledger issue the run
@@ -3394,13 +3358,9 @@ periodics:
         command -v gke-gcloud-auth-plugin >/dev/null
         curl -LsSf https://astral.sh/uv/install.sh | sh
         export PATH="$HOME/.local/bin:$PATH"
-        # Pinned and retried: a download error on a release artefact otherwise
-        # reds the run before it starts (gke-labs/kube-agents#7791).
-        for attempt in 1 2 3; do
-          curl --proto '=https' --tlsv1.2 -fsSL https://get.opentofu.org/install-opentofu.sh -o install-opentofu.sh && chmod +x install-opentofu.sh && ./install-opentofu.sh --install-method standalone --opentofu-version 1.13.11 && break
-          echo "OpenTofu install attempt ${attempt}/3 failed" >&2
-          sleep 10
-        done
+        # kube-agents' own installer: one pinned version, checked against a pinned
+        # sha256, no third-party script (gke-labs/kube-agents#8667).
+        bash ./hack/install-opentofu.sh
         tofu version
         export GEMINI_API_KEY="$(cat /etc/gemini-secret/GEMINI_API_KEY)"
         export BENCH_GITHUB_TOKEN="$(cat /etc/bench-github-token/BENCH_GITHUB_TOKEN)"
@@ -3597,13 +3557,9 @@ periodics:
         command -v gke-gcloud-auth-plugin >/dev/null
         curl -LsSf https://astral.sh/uv/install.sh | sh
         export PATH="$HOME/.local/bin:$PATH"
-        # Pinned and retried: a download error on a release artefact otherwise
-        # reds the run before it starts (gke-labs/kube-agents#7791).
-        for attempt in 1 2 3; do
-          curl --proto '=https' --tlsv1.2 -fsSL https://get.opentofu.org/install-opentofu.sh -o install-opentofu.sh && chmod +x install-opentofu.sh && ./install-opentofu.sh --install-method standalone --opentofu-version 1.13.11 && break
-          echo "OpenTofu install attempt ${attempt}/3 failed" >&2
-          sleep 10
-        done
+        # kube-agents' own installer: one pinned version, checked against a pinned
+        # sha256, no third-party script (gke-labs/kube-agents#8667).
+        bash ./hack/install-opentofu.sh
         tofu version
         export GEMINI_API_KEY="$(cat /etc/gemini-secret/GEMINI_API_KEY)"
         # The bench verifier reads back the GitHub ledger issue the run
@@ -3929,13 +3885,9 @@ periodics:
         command -v gke-gcloud-auth-plugin >/dev/null
         curl -LsSf https://astral.sh/uv/install.sh | sh
         export PATH="$HOME/.local/bin:$PATH"
-        # Pinned and retried: a download error on a release artefact otherwise
-        # reds the run before it starts (gke-labs/kube-agents#7791).
-        for attempt in 1 2 3; do
-          curl --proto '=https' --tlsv1.2 -fsSL https://get.opentofu.org/install-opentofu.sh -o install-opentofu.sh && chmod +x install-opentofu.sh && ./install-opentofu.sh --install-method standalone --opentofu-version 1.13.11 && break
-          echo "OpenTofu install attempt ${attempt}/3 failed" >&2
-          sleep 10
-        done
+        # kube-agents' own installer: one pinned version, checked against a pinned
+        # sha256, no third-party script (gke-labs/kube-agents#8667).
+        bash ./hack/install-opentofu.sh
         tofu version
         export GEMINI_API_KEY="$(cat /etc/gemini-secret/GEMINI_API_KEY)"
         # The bench verifier reads back the GitHub ledger issue the run
@@ -4277,13 +4229,9 @@ periodics:
         command -v gke-gcloud-auth-plugin >/dev/null
         curl -LsSf https://astral.sh/uv/install.sh | sh
         export PATH="$HOME/.local/bin:$PATH"
-        # Pinned and retried: a download error on a release artefact otherwise
-        # reds the run before it starts (gke-labs/kube-agents#7791).
-        for attempt in 1 2 3; do
-          curl --proto '=https' --tlsv1.2 -fsSL https://get.opentofu.org/install-opentofu.sh -o install-opentofu.sh && chmod +x install-opentofu.sh && ./install-opentofu.sh --install-method standalone --opentofu-version 1.13.11 && break
-          echo "OpenTofu install attempt ${attempt}/3 failed" >&2
-          sleep 10
-        done
+        # kube-agents' own installer: one pinned version, checked against a pinned
+        # sha256, no third-party script (gke-labs/kube-agents#8667).
+        bash ./hack/install-opentofu.sh
         tofu version
         export GEMINI_API_KEY="$(cat /etc/gemini-secret/GEMINI_API_KEY)"
         # The bench verifier reads back the GitHub ledger issue the run
@@ -4629,13 +4577,9 @@ periodics:
         command -v gke-gcloud-auth-plugin >/dev/null
         curl -LsSf https://astral.sh/uv/install.sh | sh
         export PATH="$HOME/.local/bin:$PATH"
-        # Pinned and retried: a download error on a release artefact otherwise
-        # reds the run before it starts (gke-labs/kube-agents#7791).
-        for attempt in 1 2 3; do
-          curl --proto '=https' --tlsv1.2 -fsSL https://get.opentofu.org/install-opentofu.sh -o install-opentofu.sh && chmod +x install-opentofu.sh && ./install-opentofu.sh --install-method standalone --opentofu-version 1.13.11 && break
-          echo "OpenTofu install attempt ${attempt}/3 failed" >&2
-          sleep 10
-        done
+        # kube-agents' own installer: one pinned version, checked against a pinned
+        # sha256, no third-party script (gke-labs/kube-agents#8667).
+        bash ./hack/install-opentofu.sh
         tofu version
         export GEMINI_API_KEY="$(cat /etc/gemini-secret/GEMINI_API_KEY)"
         # The bench verifier reads back the GitHub ledger issue the run
@@ -5632,13 +5576,9 @@ periodics:
         command -v gke-gcloud-auth-plugin >/dev/null
         curl -LsSf https://astral.sh/uv/install.sh | sh
         export PATH="$HOME/.local/bin:$PATH"
-        # Pinned and retried: a download error on a release artefact otherwise
-        # reds the run before it starts (gke-labs/kube-agents#7791).
-        for attempt in 1 2 3; do
-          curl --proto '=https' --tlsv1.2 -fsSL https://get.opentofu.org/install-opentofu.sh -o install-opentofu.sh && chmod +x install-opentofu.sh && ./install-opentofu.sh --install-method standalone --opentofu-version 1.13.11 && break
-          echo "OpenTofu install attempt ${attempt}/3 failed" >&2
-          sleep 10
-        done
+        # kube-agents' own installer: one pinned version, checked against a pinned
+        # sha256, no third-party script (gke-labs/kube-agents#8667).
+        bash ./hack/install-opentofu.sh
         tofu version
         export GEMINI_API_KEY="$(cat /etc/gemini-secret/GEMINI_API_KEY)"
         # As the nightlies' identity this lane would otherwise file its shadow
@@ -5893,13 +5833,9 @@ periodics:
         command -v gke-gcloud-auth-plugin >/dev/null
         curl -LsSf https://astral.sh/uv/install.sh | sh
         export PATH="$HOME/.local/bin:$PATH"
-        # Pinned and retried: a download error on a release artefact otherwise
-        # reds the run before it starts (gke-labs/kube-agents#7791).
-        for attempt in 1 2 3; do
-          curl --proto '=https' --tlsv1.2 -fsSL https://get.opentofu.org/install-opentofu.sh -o install-opentofu.sh && chmod +x install-opentofu.sh && ./install-opentofu.sh --install-method standalone --opentofu-version 1.13.11 && break
-          echo "OpenTofu install attempt ${attempt}/3 failed" >&2
-          sleep 10
-        done
+        # kube-agents' own installer: one pinned version, checked against a pinned
+        # sha256, no third-party script (gke-labs/kube-agents#8667).
+        bash ./hack/install-opentofu.sh
         tofu version
         export GEMINI_API_KEY="$(cat /etc/gemini-secret/GEMINI_API_KEY)"
         # As the nightlies' identity this lane would otherwise file its shadow
@@ -6154,13 +6090,9 @@ periodics:
         command -v gke-gcloud-auth-plugin >/dev/null
         curl -LsSf https://astral.sh/uv/install.sh | sh
         export PATH="$HOME/.local/bin:$PATH"
-        # Pinned and retried: a download error on a release artefact otherwise
-        # reds the run before it starts (gke-labs/kube-agents#7791).
-        for attempt in 1 2 3; do
-          curl --proto '=https' --tlsv1.2 -fsSL https://get.opentofu.org/install-opentofu.sh -o install-opentofu.sh && chmod +x install-opentofu.sh && ./install-opentofu.sh --install-method standalone --opentofu-version 1.13.11 && break
-          echo "OpenTofu install attempt ${attempt}/3 failed" >&2
-          sleep 10
-        done
+        # kube-agents' own installer: one pinned version, checked against a pinned
+        # sha256, no third-party script (gke-labs/kube-agents#8667).
+        bash ./hack/install-opentofu.sh
         tofu version
         export GEMINI_API_KEY="$(cat /etc/gemini-secret/GEMINI_API_KEY)"
         # As the nightlies' identity this lane would otherwise file its shadow
@@ -6459,13 +6391,9 @@ periodics:
         command -v gke-gcloud-auth-plugin >/dev/null
         curl -LsSf https://astral.sh/uv/install.sh | sh
         export PATH="$HOME/.local/bin:$PATH"
-        # Pinned and retried: a download error on a release artefact otherwise
-        # reds the run before it starts (gke-labs/kube-agents#7791).
-        for attempt in 1 2 3; do
-          curl --proto '=https' --tlsv1.2 -fsSL https://get.opentofu.org/install-opentofu.sh -o install-opentofu.sh && chmod +x install-opentofu.sh && ./install-opentofu.sh --install-method standalone --opentofu-version 1.13.11 && break
-          echo "OpenTofu install attempt ${attempt}/3 failed" >&2
-          sleep 10
-        done
+        # kube-agents' own installer: one pinned version, checked against a pinned
+        # sha256, no third-party script (gke-labs/kube-agents#8667).
+        bash ./hack/install-opentofu.sh
         tofu version
         export GEMINI_API_KEY="$(cat /etc/gemini-secret/GEMINI_API_KEY)"
         # The bench verifier reads back the GitHub ledger issue the run
@@ -7098,13 +7026,9 @@ periodics:
         command -v gke-gcloud-auth-plugin >/dev/null
         curl -LsSf https://astral.sh/uv/install.sh | sh
         export PATH="$HOME/.local/bin:$PATH"
-        # Pinned and retried: a download error on a release artefact otherwise
-        # reds the run before it starts (gke-labs/kube-agents#7791).
-        for attempt in 1 2 3; do
-          curl --proto '=https' --tlsv1.2 -fsSL https://get.opentofu.org/install-opentofu.sh -o install-opentofu.sh && chmod +x install-opentofu.sh && ./install-opentofu.sh --install-method standalone --opentofu-version 1.13.11 && break
-          echo "OpenTofu install attempt ${attempt}/3 failed" >&2
-          sleep 10
-        done
+        # kube-agents' own installer: one pinned version, checked against a pinned
+        # sha256, no third-party script (gke-labs/kube-agents#8667).
+        bash ./hack/install-opentofu.sh
         tofu version
         export GEMINI_API_KEY="$(cat /etc/gemini-secret/GEMINI_API_KEY)"
         # The bench verifier reads back the GitHub ledger issue the run
