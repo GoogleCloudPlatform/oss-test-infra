@@ -134,14 +134,17 @@ periodics:
           cpu: 250m
           memory: 512Mi
 - name: ci-kube-agents-minter-budget
-  # Back to back: the next run starts a minute after the last one ends. A run
-  # reads once a minute for about four minutes (--duration 270 below), so the
-  # published reading is a minute or two old during a run and a few minutes
-  # old between runs. The eval job ignores a reading older than five minutes
-  # (minter_budget_pause in kube-agents hack/ci-eval-pr.sh). Not a cron: Prow
-  # drops a scheduled start that falls while the last run is unfinished, and
-  # a five-minute cron around a run this long can lose every other start.
-  minimum_interval: 1m
+  # Back to back: the next run starts five minutes after the last one
+  # started, once that one has ended. A run reads once a minute for about
+  # four minutes (--duration 270 below), so the published reading is a minute
+  # or two old during a run and a few minutes old between runs. The eval job
+  # ignores a reading older than five minutes (minter_budget_pause in
+  # kube-agents hack/ci-eval-pr.sh). Not a cron: Prow drops a scheduled start
+  # that falls while the last run is unfinished, and a five-minute cron
+  # around a run this long can lose every other start. Not minimum_interval:
+  # this repository's Go test (prow/tests) loads the config with a Prow
+  # library that has no such field.
+  interval: 5m
   # Same cluster as the pull sweep, whose identity this job runs as.
   cluster: build-kube-agents
   max_concurrency: 1
