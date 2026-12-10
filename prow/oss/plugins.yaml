@@ -500,6 +500,14 @@ plugins:
     - lgtm
     - verify-owners
 
+  GoogleCloudPlatform/gke-fleet-management:
+    plugins:
+    - approve
+    - lgtm
+    - owners-label
+    - size
+    - verify-owners
+
 external_plugins:
   kubeflow:
   - name: cherrypicker
