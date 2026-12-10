@@ -7492,6 +7492,15 @@ periodics:
         value: scale-host
       - name: SCALE_RESULTS_BUCKET
         value: gs://kube-agents-scale-testbed-results
+      # The registry hack/sized_fleet.py install finds main's newest commit
+      # with published images in, and installs those images from. Since
+      # gke-labs/kube-agents#7411 a commit's images go to the candidate
+      # repository alone: GHCR, the default when this is unset, has none of
+      # a later commit's images. The lookup runs as sized-fleet-runner and
+      # the pulls as the scale host's nodes, so each needs
+      # roles/artifactregistry.reader on the repository.
+      - name: REGISTRY_PREFIX
+        value: us-docker.pkg.dev/kube-agents-prow/kube-agents-candidates
       resources:
         requests:
           cpu: "1"
@@ -7539,6 +7548,9 @@ periodics:
         value: scale-host
       - name: SCALE_RESULTS_BUCKET
         value: gs://kube-agents-scale-testbed-results
+      # The candidate repository, as on ci-kube-agents-scale-nightly-m.
+      - name: REGISTRY_PREFIX
+        value: us-docker.pkg.dev/kube-agents-prow/kube-agents-candidates
       resources:
         requests:
           cpu: "1"
