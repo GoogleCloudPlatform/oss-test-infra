@@ -264,6 +264,19 @@ presubmits:
           # run. Unset, the presubmit reads the empty checked-in directory
           # and the rate-based rungs stay inert with no signal that they are.
           export EVAL_BASELINE_STORE="gs://kube-agents-evals-bench/evidence"
+          # ─── Inference replay: serve recorded answers for listed cases ──────
+          # hack/ci-env.sh replays, for the cases in
+          # hack/eval/replay-presubmit-cases.txt read at PULL_BASE_SHA, model
+          # answers a trusted nightly recorded on the pull request's base, from
+          # gs://kube-agents-replay-cache; every other request goes to the model.
+          # EVAL_REPLAY_PRESUBMIT needs EVAL_REPLAY_PROXY_FROM_BASE: the proxy
+          # that serves saved answers is built from PULL_BASE_SHA, never the
+          # pull request (examples/inference-replay/eval-design.md in
+          # gke-labs/kube-agents). A Tide batch belongs to no pull request and
+          # runs live. prowjob-default-sa needs read access on that bucket;
+          # without it the fetch warns and the run goes live.
+          export EVAL_REPLAY_PRESUBMIT="true"
+          export EVAL_REPLAY_PROXY_FROM_BASE="true"
           # ─── The agent model: from the build cluster's eval-model Secret ─────
           # The `gate` keys of the Secret mounted at /etc/eval-model
           # (kube-agents-eval-model, namespace test-pods on build-kube-agents):
