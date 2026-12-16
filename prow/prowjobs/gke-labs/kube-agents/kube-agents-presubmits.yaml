@@ -275,7 +275,9 @@ presubmits:
           # gke-labs/kube-agents). A Tide batch belongs to no pull request and
           # runs live. prowjob-default-sa needs read access on that bucket;
           # without it the fetch warns and the run goes live.
-          export EVAL_REPLAY_PRESUBMIT="true"
+          # Off for now: the cache fetch before the first case takes 17-39 min
+          # a run. Turn it back on once the fetch no longer adds wall clock.
+          export EVAL_REPLAY_PRESUBMIT="false"
           export EVAL_REPLAY_PROXY_FROM_BASE="true"
           # ─── The agent model: from the build cluster's eval-model Secret ─────
           # The `gate` keys of the Secret mounted at /etc/eval-model
