@@ -749,6 +749,40 @@ periodics:
     base_ref: main
     workdir: true
   spec: *validated_capabilities_spec
+- name: ci-kube-agents-validated-capabilities-publish
+  # Notes: https://github.com/gke-labs/kube-agents/blob/main/docs/prow-jobs/periodics.md#ci-kube-agents-validated-capabilities-publish
+  cluster: build-kube-agents
+  cron: "0 12 * * 1"
+  max_concurrency: 1
+  decorate: true
+  decoration_config:
+    timeout: 60m
+    grace_period: 5m
+    gcs_configuration:
+      bucket: kube-agents-evals-nightly-logs
+  annotations:
+    testgrid-create-test-group: "false"
+    description: Validated Capabilities lane's publish job, Monday 12:00 UTC and on Rerun. Writes the Validated Capabilities list for the release the lane graded last into its artifacts, for each release's packaging to carry (gke-labs/kube-agents#8633).
+  extra_refs:
+  - org: gke-labs
+    repo: kube-agents
+    base_ref: main
+    workdir: true
+  spec:
+    serviceAccountName: eval-baseline-recorder
+    containers:
+    - image: gcr.io/k8s-staging-test-infra/kubekins-e2e:latest-1.34
+      command:
+      - /bin/bash
+      - -c
+      - |
+        set -euo pipefail
+        git fetch --quiet --tags https://github.com/gke-labs/kube-agents.git
+        python3 scripts/eval_dashboard/publish_validated_list.py publish --out "${ARTIFACTS:-/logs/artifacts}/validated-capabilities.json"
+      resources:
+        requests:
+          cpu: 500m
+          memory: 1Gi
 - name: ci-kube-agents-eval-nightly-main-c
   # Notes: https://github.com/gke-labs/kube-agents/blob/main/docs/prow-jobs/periodics.md#ci-kube-agents-eval-nightly-main-c
   cluster: build-kube-agents
