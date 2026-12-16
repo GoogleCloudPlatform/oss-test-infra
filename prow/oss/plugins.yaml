@@ -73,6 +73,10 @@ config_updater:
       name: plugins
     prow/prowjobs/**/*.{yaml,yml}:
       name: job-config
+      # Every job file lands in this single ConfigMap, which Kubernetes caps at
+      # 1 MiB. Store the files gzipped (about 8x smaller); Prow components
+      # decompress gzipped job config transparently when loading it.
+      gzip: true
 
 approve:
 - repos:
