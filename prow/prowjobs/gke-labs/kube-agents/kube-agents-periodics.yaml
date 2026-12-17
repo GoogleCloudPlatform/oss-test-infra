@@ -521,7 +521,7 @@ periodics:
       bucket: kube-agents-evals-nightly-logs
   annotations:
     testgrid-create-test-group: "false"
-    description: Validated Capabilities lane, job 1 of 6, Saturday 14:00 UTC with a Sunday backup, and on Rerun. The whole kube-agents Validated Capabilities suite graded on a GA release's published images (the newest; Saturday's on the Sunday backup) under spec.mode next, 2 repetitions per case per build, on its own project (gke-labs/kube-agents#3978).
+    description: Validated Capabilities lane, job 1 of 12, Saturday 14:00 UTC with a Sunday backup, and on Rerun. The whole kube-agents Validated Capabilities suite graded on a GA release's published images (the newest; Saturday's on the Sunday backup) under spec.mode next, 1 repetition per case per build, on its own project (gke-labs/kube-agents#3978).
   extra_refs:
   - org: gke-labs
     repo: kube-agents
@@ -578,7 +578,7 @@ periodics:
         export MODEL_PROVIDER MODEL_DEFAULT_NAME
         export AGENT_MODEL_OVERRIDE="${MODEL_DEFAULT_NAME}"
         export EVAL_TASK_PARALLELISM="1"
-        export EVAL_REPETITIONS="2"
+        export EVAL_REPETITIONS="1"
         export EVAL_BASELINE_STORE="gs://kube-agents-evals-bench/evidence"
         BOSKOSCTL_VERSION="v0.0.0-20260730151943-11fb0c84248b"
         if ! command -v boskosctl >/dev/null; then
@@ -678,7 +678,7 @@ periodics:
   decoration_config: *validated_capabilities_decoration
   annotations:
     testgrid-create-test-group: "false"
-    description: Validated Capabilities lane, job 2 of 6, Saturday 14:00 UTC with a Sunday backup, and on Rerun. The whole kube-agents Validated Capabilities suite graded on a GA release's published images (the newest; Saturday's on the Sunday backup) under spec.mode next, 2 repetitions per case per build, on its own project (gke-labs/kube-agents#3978).
+    description: Validated Capabilities lane, job 2 of 12, Saturday 14:00 UTC with a Sunday backup, and on Rerun. The whole kube-agents Validated Capabilities suite graded on a GA release's published images (the newest; Saturday's on the Sunday backup) under spec.mode next, 1 repetition per case per build, on its own project (gke-labs/kube-agents#3978).
   extra_refs:
   - org: gke-labs
     repo: kube-agents
@@ -694,7 +694,7 @@ periodics:
   decoration_config: *validated_capabilities_decoration
   annotations:
     testgrid-create-test-group: "false"
-    description: Validated Capabilities lane, job 3 of 6, Saturday 14:00 UTC with a Sunday backup, and on Rerun. The whole kube-agents Validated Capabilities suite graded on a GA release's published images (the newest; Saturday's on the Sunday backup) under spec.mode next, 2 repetitions per case per build, on its own project (gke-labs/kube-agents#3978).
+    description: Validated Capabilities lane, job 3 of 12, Saturday 14:00 UTC with a Sunday backup, and on Rerun. The whole kube-agents Validated Capabilities suite graded on a GA release's published images (the newest; Saturday's on the Sunday backup) under spec.mode next, 1 repetition per case per build, on its own project (gke-labs/kube-agents#3978).
   extra_refs:
   - org: gke-labs
     repo: kube-agents
@@ -710,7 +710,7 @@ periodics:
   decoration_config: *validated_capabilities_decoration
   annotations:
     testgrid-create-test-group: "false"
-    description: Validated Capabilities lane, job 4 of 6, Saturday 14:00 UTC with a Sunday backup, and on Rerun. The whole kube-agents Validated Capabilities suite graded on a GA release's published images (the newest; Saturday's on the Sunday backup) under spec.mode next, 2 repetitions per case per build, on its own project (gke-labs/kube-agents#3978).
+    description: Validated Capabilities lane, job 4 of 12, Saturday 14:00 UTC with a Sunday backup, and on Rerun. The whole kube-agents Validated Capabilities suite graded on a GA release's published images (the newest; Saturday's on the Sunday backup) under spec.mode next, 1 repetition per case per build, on its own project (gke-labs/kube-agents#3978).
   extra_refs:
   - org: gke-labs
     repo: kube-agents
@@ -726,7 +726,7 @@ periodics:
   decoration_config: *validated_capabilities_decoration
   annotations:
     testgrid-create-test-group: "false"
-    description: Validated Capabilities lane, job 5 of 6, Saturday 14:00 UTC with a Sunday backup, and on Rerun. The whole kube-agents Validated Capabilities suite graded on a GA release's published images (the newest; Saturday's on the Sunday backup) under spec.mode next, 2 repetitions per case per build, on its own project (gke-labs/kube-agents#3978).
+    description: Validated Capabilities lane, job 5 of 12, Saturday 14:00 UTC with a Sunday backup, and on Rerun. The whole kube-agents Validated Capabilities suite graded on a GA release's published images (the newest; Saturday's on the Sunday backup) under spec.mode next, 1 repetition per case per build, on its own project (gke-labs/kube-agents#3978).
   extra_refs:
   - org: gke-labs
     repo: kube-agents
@@ -742,7 +742,103 @@ periodics:
   decoration_config: *validated_capabilities_decoration
   annotations:
     testgrid-create-test-group: "false"
-    description: Validated Capabilities lane, job 6 of 6, Saturday 14:00 UTC with a Sunday backup, and on Rerun. The whole kube-agents Validated Capabilities suite graded on a GA release's published images (the newest; Saturday's on the Sunday backup) under spec.mode next, 2 repetitions per case per build, on its own project (gke-labs/kube-agents#3978).
+    description: Validated Capabilities lane, job 6 of 12, Saturday 14:00 UTC with a Sunday backup, and on Rerun. The whole kube-agents Validated Capabilities suite graded on a GA release's published images (the newest; Saturday's on the Sunday backup) under spec.mode next, 1 repetition per case per build, on its own project (gke-labs/kube-agents#3978).
+  extra_refs:
+  - org: gke-labs
+    repo: kube-agents
+    base_ref: main
+    workdir: true
+  spec: *validated_capabilities_spec
+- name: ci-kube-agents-validated-capabilities-7
+  # Notes: https://github.com/gke-labs/kube-agents/blob/main/docs/prow-jobs/periodics.md#ci-kube-agents-validated-capabilities-7
+  cluster: build-kube-agents
+  cron: "0 14 * * 6,0"
+  max_concurrency: 1
+  decorate: true
+  decoration_config: *validated_capabilities_decoration
+  annotations:
+    testgrid-create-test-group: "false"
+    description: Validated Capabilities lane, job 7 of 12, Saturday 14:00 UTC with a Sunday backup, and on Rerun. The whole kube-agents Validated Capabilities suite graded on a GA release's published images (the newest; Saturday's on the Sunday backup) under spec.mode next, 1 repetition per case per build, on its own project (gke-labs/kube-agents#3978).
+  extra_refs:
+  - org: gke-labs
+    repo: kube-agents
+    base_ref: main
+    workdir: true
+  spec: *validated_capabilities_spec
+- name: ci-kube-agents-validated-capabilities-8
+  # Notes: https://github.com/gke-labs/kube-agents/blob/main/docs/prow-jobs/periodics.md#ci-kube-agents-validated-capabilities-8
+  cluster: build-kube-agents
+  cron: "0 14 * * 6,0"
+  max_concurrency: 1
+  decorate: true
+  decoration_config: *validated_capabilities_decoration
+  annotations:
+    testgrid-create-test-group: "false"
+    description: Validated Capabilities lane, job 8 of 12, Saturday 14:00 UTC with a Sunday backup, and on Rerun. The whole kube-agents Validated Capabilities suite graded on a GA release's published images (the newest; Saturday's on the Sunday backup) under spec.mode next, 1 repetition per case per build, on its own project (gke-labs/kube-agents#3978).
+  extra_refs:
+  - org: gke-labs
+    repo: kube-agents
+    base_ref: main
+    workdir: true
+  spec: *validated_capabilities_spec
+- name: ci-kube-agents-validated-capabilities-9
+  # Notes: https://github.com/gke-labs/kube-agents/blob/main/docs/prow-jobs/periodics.md#ci-kube-agents-validated-capabilities-9
+  cluster: build-kube-agents
+  cron: "0 14 * * 6,0"
+  max_concurrency: 1
+  decorate: true
+  decoration_config: *validated_capabilities_decoration
+  annotations:
+    testgrid-create-test-group: "false"
+    description: Validated Capabilities lane, job 9 of 12, Saturday 14:00 UTC with a Sunday backup, and on Rerun. The whole kube-agents Validated Capabilities suite graded on a GA release's published images (the newest; Saturday's on the Sunday backup) under spec.mode next, 1 repetition per case per build, on its own project (gke-labs/kube-agents#3978).
+  extra_refs:
+  - org: gke-labs
+    repo: kube-agents
+    base_ref: main
+    workdir: true
+  spec: *validated_capabilities_spec
+- name: ci-kube-agents-validated-capabilities-10
+  # Notes: https://github.com/gke-labs/kube-agents/blob/main/docs/prow-jobs/periodics.md#ci-kube-agents-validated-capabilities-10
+  cluster: build-kube-agents
+  cron: "0 14 * * 6,0"
+  max_concurrency: 1
+  decorate: true
+  decoration_config: *validated_capabilities_decoration
+  annotations:
+    testgrid-create-test-group: "false"
+    description: Validated Capabilities lane, job 10 of 12, Saturday 14:00 UTC with a Sunday backup, and on Rerun. The whole kube-agents Validated Capabilities suite graded on a GA release's published images (the newest; Saturday's on the Sunday backup) under spec.mode next, 1 repetition per case per build, on its own project (gke-labs/kube-agents#3978).
+  extra_refs:
+  - org: gke-labs
+    repo: kube-agents
+    base_ref: main
+    workdir: true
+  spec: *validated_capabilities_spec
+- name: ci-kube-agents-validated-capabilities-11
+  # Notes: https://github.com/gke-labs/kube-agents/blob/main/docs/prow-jobs/periodics.md#ci-kube-agents-validated-capabilities-11
+  cluster: build-kube-agents
+  cron: "0 14 * * 6,0"
+  max_concurrency: 1
+  decorate: true
+  decoration_config: *validated_capabilities_decoration
+  annotations:
+    testgrid-create-test-group: "false"
+    description: Validated Capabilities lane, job 11 of 12, Saturday 14:00 UTC with a Sunday backup, and on Rerun. The whole kube-agents Validated Capabilities suite graded on a GA release's published images (the newest; Saturday's on the Sunday backup) under spec.mode next, 1 repetition per case per build, on its own project (gke-labs/kube-agents#3978).
+  extra_refs:
+  - org: gke-labs
+    repo: kube-agents
+    base_ref: main
+    workdir: true
+  spec: *validated_capabilities_spec
+- name: ci-kube-agents-validated-capabilities-12
+  # Notes: https://github.com/gke-labs/kube-agents/blob/main/docs/prow-jobs/periodics.md#ci-kube-agents-validated-capabilities-12
+  cluster: build-kube-agents
+  cron: "0 14 * * 6,0"
+  max_concurrency: 1
+  decorate: true
+  decoration_config: *validated_capabilities_decoration
+  annotations:
+    testgrid-create-test-group: "false"
+    description: Validated Capabilities lane, job 12 of 12, Saturday 14:00 UTC with a Sunday backup, and on Rerun. The whole kube-agents Validated Capabilities suite graded on a GA release's published images (the newest; Saturday's on the Sunday backup) under spec.mode next, 1 repetition per case per build, on its own project (gke-labs/kube-agents#3978).
   extra_refs:
   - org: gke-labs
     repo: kube-agents
