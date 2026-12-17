@@ -514,20 +514,20 @@ periodics:
   cron: "0 14 * * 6,0"
   max_concurrency: 1
   decorate: true
-  decoration_config:
-    timeout: 900m
+  decoration_config: &validated_capabilities_decoration
+    timeout: 1200m
     grace_period: 5m
     gcs_configuration:
       bucket: kube-agents-evals-nightly-logs
   annotations:
     testgrid-create-test-group: "false"
-    description: Validated Capabilities lane, slice 1 (suite part 1), Saturday and Sunday 14:00 UTC and on Rerun. kube-agents Validated Capabilities suite graded on the newest GA release's published images under spec.mode next, 3 repetitions per case per build while the suite is built out, on its own project (gke-labs/kube-agents#3978).
+    description: Validated Capabilities lane, job 1 of 6, Saturday 14:00 UTC with a Sunday backup, and on Rerun. The whole kube-agents Validated Capabilities suite graded on a GA release's published images (the newest; Saturday's on the Sunday backup) under spec.mode next, 2 repetitions per case per build, on its own project (gke-labs/kube-agents#3978).
   extra_refs:
   - org: gke-labs
     repo: kube-agents
     base_ref: main
     workdir: true
-  spec:
+  spec: &validated_capabilities_spec
     serviceAccountName: eval-baseline-recorder
     containers:
     - image: gcr.io/k8s-staging-test-infra/kubekins-e2e:latest-1.34
@@ -536,6 +536,26 @@ periodics:
       - -c
       - |
         set -euo pipefail
+        # shellcheck source=/dev/null
+        source scripts/release/common.sh
+        git fetch --quiet --tags https://github.com/gke-labs/kube-agents.git
+        NEWEST_GA_TAG="$(get_latest_ga_tag)"
+        if [ -z "${NEWEST_GA_TAG}" ]; then
+          echo "ERROR: no GA version tag in the clone; nothing to certify" >&2
+          exit 1
+        fi
+        LANE_DECISION="$(python3 hack/validated_capabilities_release.py --newest-ga "${NEWEST_GA_TAG}" --job "${JOB_NAME}" --build "${BUILD_ID}")"
+        read -r LANE_ACTION GA_TAG SATURDAY_BUILD <<< "${LANE_DECISION}"
+        if [ "${LANE_ACTION}" = "skip" ]; then
+          echo "Saturday's build ${SATURDAY_BUILD} graded ${GA_TAG} to a verdict; this Sunday backup has nothing to add."
+          mkdir -p "${ARTIFACTS:-/logs/artifacts}"
+          printf '{"saturday_build": "%s"}\n' "${SATURDAY_BUILD}" > "${ARTIFACTS:-/logs/artifacts}/lane-skip.json"
+          exit 0
+        fi
+        if [ "${LANE_ACTION}" != "grade" ] || [ -z "${GA_TAG}" ]; then
+          echo "ERROR: hack/validated_capabilities_release.py printed '${LANE_DECISION}', not grade or skip with a tag" >&2
+          exit 1
+        fi
         apt-get update && apt-get install -y --no-install-recommends gettext-base jq procps
         command -v gke-gcloud-auth-plugin >/dev/null
         curl -LsSf https://astral.sh/uv/install.sh | sh
@@ -549,7 +569,6 @@ periodics:
         export EVAL_GITHUB_APP_ID="4675512"
         export REQUIRE_CACHE="true"
         export EVAL_TIER="certification"
-        export EVAL_CERTIFICATION_PART="1"
         export EVAL_MODE_NEXT="1"
         export REGISTRY_PREFIX="us-docker.pkg.dev/kube-agents-prow/kube-agents-candidates"
         MODEL_PROVIDER="$(tr -d '[:space:]' < /etc/eval-model/nightly.provider)"
@@ -559,7 +578,7 @@ periodics:
         export MODEL_PROVIDER MODEL_DEFAULT_NAME
         export AGENT_MODEL_OVERRIDE="${MODEL_DEFAULT_NAME}"
         export EVAL_TASK_PARALLELISM="1"
-        export EVAL_REPETITIONS="3"
+        export EVAL_REPETITIONS="2"
         export EVAL_BASELINE_STORE="gs://kube-agents-evals-bench/evidence"
         BOSKOSCTL_VERSION="v0.0.0-20260730151943-11fb0c84248b"
         if ! command -v boskosctl >/dev/null; then
@@ -587,19 +606,11 @@ periodics:
         BOSKOS_OWNER="${JOB_NAME}-${BUILD_ID}"
         BOSKOSCTL=(boskosctl --server-url="${BOSKOS_SERVER}" --owner-name="${BOSKOS_OWNER}")
 
-        # shellcheck source=/dev/null
-        source scripts/release/common.sh
-        git fetch --quiet --tags https://github.com/gke-labs/kube-agents.git
-        GA_TAG="$(get_latest_ga_tag)"
-        if [ -z "${GA_TAG}" ]; then
-          echo "ERROR: no GA version tag in the clone; nothing to certify" >&2
-          exit 1
-        fi
         RELEASE_COMMIT="$(resolve_source_image_commit "${GA_TAG}")"
         echo "=== Release under test: ${GA_TAG} (images built at ${RELEASE_COMMIT}) ==="
         if git grep -q '^suite: validated-capabilities$' "${RELEASE_COMMIT}" -- 'bench/tasks/*/task.yaml'; then
           export EVAL_TIER="validated-capabilities"
-          export EVAL_VALIDATED_CAPABILITIES_PART="${EVAL_CERTIFICATION_PART}"
+          export EVAL_VALIDATED_CAPABILITIES_PART="all"
         elif ! git show "${RELEASE_COMMIT}:hack/eval/certification-cases.txt" 2>/dev/null | grep -q '^\./tasks/' \
           && ! git grep -q '^suite: certification$' "${RELEASE_COMMIT}" -- 'bench/tasks/*/task.yaml'; then
           echo "Release ${GA_TAG} carries no certification case (its tree predates the suite); nothing to grade, and the page reads No run for it."
@@ -642,7 +653,7 @@ periodics:
         }
         trap cleanup EXIT INT TERM
 
-        ( "${BOSKOSCTL[@]}" heartbeat --resource "${RESOURCE}" --period=30s --retries=8 --timeout=920m || true
+        ( "${BOSKOSCTL[@]}" heartbeat --resource "${RESOURCE}" --period=30s --retries=8 --timeout=1220m || true
           [ -e "${TEARDOWN_SENTINEL}" ] || kill -TERM $$ ) &
         HEARTBEAT_PID=$!
 
@@ -664,150 +675,80 @@ periodics:
   cron: "0 14 * * 6,0"
   max_concurrency: 1
   decorate: true
-  decoration_config:
-    timeout: 900m
-    grace_period: 5m
-    gcs_configuration:
-      bucket: kube-agents-evals-nightly-logs
+  decoration_config: *validated_capabilities_decoration
   annotations:
     testgrid-create-test-group: "false"
-    description: Validated Capabilities lane, slice 2 (suite part 2), Saturday and Sunday 14:00 UTC and on Rerun. kube-agents Validated Capabilities suite graded on the newest GA release's published images under spec.mode next, 3 repetitions per case per build while the suite is built out, on its own project (gke-labs/kube-agents#3978).
+    description: Validated Capabilities lane, job 2 of 6, Saturday 14:00 UTC with a Sunday backup, and on Rerun. The whole kube-agents Validated Capabilities suite graded on a GA release's published images (the newest; Saturday's on the Sunday backup) under spec.mode next, 2 repetitions per case per build, on its own project (gke-labs/kube-agents#3978).
   extra_refs:
   - org: gke-labs
     repo: kube-agents
     base_ref: main
     workdir: true
-  spec:
-    serviceAccountName: eval-baseline-recorder
-    containers:
-    - image: gcr.io/k8s-staging-test-infra/kubekins-e2e:latest-1.34
-      command:
-      - /bin/bash
-      - -c
-      - |
-        set -euo pipefail
-        apt-get update && apt-get install -y --no-install-recommends gettext-base jq procps
-        command -v gke-gcloud-auth-plugin >/dev/null
-        curl -LsSf https://astral.sh/uv/install.sh | sh
-        export PATH="$HOME/.local/bin:$PATH"
-        bash ./hack/install-opentofu.sh
-        tofu version
-        export GEMINI_API_KEY="$(cat /etc/gemini-secret/GEMINI_API_KEY)"
-        export BENCH_GITHUB_TOKEN="$(cat /etc/bench-github-token/BENCH_GITHUB_TOKEN)"
-        export EVAL_LEDGER_APP_KEY_FILE="/etc/ledger-app-key/key.pem"
-        export EVAL_LEDGER_APP_KEY_FILES="/etc/ledger-app-key/key.pem /etc/ledger-app-key-2/key.pem /etc/ledger-app-key-3/key.pem /etc/ledger-app-key-4/key.pem /etc/ledger-app-key-5/key.pem"
-        export EVAL_GITHUB_APP_ID="4675512"
-        export REQUIRE_CACHE="true"
-        export EVAL_TIER="certification"
-        export EVAL_CERTIFICATION_PART="2"
-        export EVAL_MODE_NEXT="1"
-        export REGISTRY_PREFIX="us-docker.pkg.dev/kube-agents-prow/kube-agents-candidates"
-        MODEL_PROVIDER="$(tr -d '[:space:]' < /etc/eval-model/nightly.provider)"
-        MODEL_DEFAULT_NAME="$(tr -d '[:space:]' < /etc/eval-model/nightly.name)"
-        : "${MODEL_PROVIDER:?eval-model Secret: nightly.provider is missing or empty}"
-        : "${MODEL_DEFAULT_NAME:?eval-model Secret: nightly.name is missing or empty}"
-        export MODEL_PROVIDER MODEL_DEFAULT_NAME
-        export AGENT_MODEL_OVERRIDE="${MODEL_DEFAULT_NAME}"
-        export EVAL_TASK_PARALLELISM="1"
-        export EVAL_REPETITIONS="3"
-        export EVAL_BASELINE_STORE="gs://kube-agents-evals-bench/evidence"
-        BOSKOSCTL_VERSION="v0.0.0-20260730151943-11fb0c84248b"
-        if ! command -v boskosctl >/dev/null; then
-          if gsutil -q cp "gs://kube-agents-prow/tools/boskosctl-${BOSKOSCTL_VERSION}" /usr/local/bin/boskosctl; then
-            chmod +x /usr/local/bin/boskosctl
-            echo "✓ boskosctl ${BOSKOSCTL_VERSION} restored from GCS"
-          else
-            echo "boskosctl ${BOSKOSCTL_VERSION} not in GCS; falling back to the module proxy"
-            for attempt in 1 2 3; do
-              if GOBIN=/usr/local/bin go install "sigs.k8s.io/boskos/cmd/boskosctl@${BOSKOSCTL_VERSION}"; then
-                break
-              fi
-              if [ "${attempt}" -eq 3 ]; then
-                echo "ERROR: go install boskosctl failed 3 times; proxy.golang.org is the usual cause"
-                exit 1
-              fi
-              echo "go install attempt ${attempt} failed; retrying in $((attempt * 15))s"
-              sleep "$((attempt * 15))"
-            done
-          fi
-        fi
-
-        BOSKOS_SERVER="http://boskos.boskos.svc.cluster.local"
-        BOSKOS_RESOURCE_TYPE="kube-agents-evals-project"
-        BOSKOS_OWNER="${JOB_NAME}-${BUILD_ID}"
-        BOSKOSCTL=(boskosctl --server-url="${BOSKOS_SERVER}" --owner-name="${BOSKOS_OWNER}")
-
-        # shellcheck source=/dev/null
-        source scripts/release/common.sh
-        git fetch --quiet --tags https://github.com/gke-labs/kube-agents.git
-        GA_TAG="$(get_latest_ga_tag)"
-        if [ -z "${GA_TAG}" ]; then
-          echo "ERROR: no GA version tag in the clone; nothing to certify" >&2
-          exit 1
-        fi
-        RELEASE_COMMIT="$(resolve_source_image_commit "${GA_TAG}")"
-        echo "=== Release under test: ${GA_TAG} (images built at ${RELEASE_COMMIT}) ==="
-        if git grep -q '^suite: validated-capabilities$' "${RELEASE_COMMIT}" -- 'bench/tasks/*/task.yaml'; then
-          export EVAL_TIER="validated-capabilities"
-          export EVAL_VALIDATED_CAPABILITIES_PART="${EVAL_CERTIFICATION_PART}"
-        elif ! git show "${RELEASE_COMMIT}:hack/eval/certification-cases.txt" 2>/dev/null | grep -q '^\./tasks/' \
-          && ! git grep -q '^suite: certification$' "${RELEASE_COMMIT}" -- 'bench/tasks/*/task.yaml'; then
-          echo "Release ${GA_TAG} carries no certification case (its tree predates the suite); nothing to grade, and the page reads No run for it."
-          exit 0
-        fi
-        mkdir -p "${ARTIFACTS:-/logs/artifacts}"
-        printf '{"release": "%s", "commit": "%s", "registry": "%s"}\n' "${GA_TAG}" "${RELEASE_COMMIT}" "$(get_registry_prefix)" \
-          > "${ARTIFACTS:-/logs/artifacts}/release-under-test.json"
-        git checkout --quiet --detach "${RELEASE_COMMIT}"
-        export RC_COMMIT_SHA="${RELEASE_COMMIT}"
-
-        echo "=== [$(date -u +'%Y-%m-%dT%H:%M:%SZ')] Leasing GCP Project from Boskos ==="
-        RESOURCE="$("${BOSKOSCTL[@]}" acquire --type="${BOSKOS_RESOURCE_TYPE}" \
-          --state=free --target-state=busy --timeout=10m)"
-        LEASED_PROJECT="$(echo "${RESOURCE}" | jq -r .name)"
-        if [ -z "${LEASED_PROJECT}" ] || [ "${LEASED_PROJECT}" = "null" ]; then
-          echo "ERROR: could not parse leased project from: ${RESOURCE}"
-          exit 1
-        fi
-        export PROJECT_ID="${LEASED_PROJECT}"
-        echo "✓ Successfully leased project: ${PROJECT_ID}"
-
-        TEARDOWN_DIR="$(mktemp -d)"
-        TEARDOWN_SENTINEL="${TEARDOWN_DIR}/teardown-begun"
-
-        cleanup() {
-          local rc=$?
-          trap - EXIT INT TERM
-          touch "${TEARDOWN_SENTINEL}"
-          pkill -P "${HEARTBEAT_PID:-0}" 2>/dev/null || true
-          kill "${HEARTBEAT_PID:-}" 2>/dev/null || true
-          kill "${STEP_PID:-}" 2>/dev/null || true
-          echo "=== [$(date -u +'%Y-%m-%dT%H:%M:%SZ')] Running CI Teardown ==="
-          ./hack/ci-teardown.sh || true
-          if [ -n "${LEASED_PROJECT:-}" ] && [ "${LEASED_PROJECT}" != "null" ]; then
-            echo "=== [$(date -u +'%Y-%m-%dT%H:%M:%SZ')] Releasing Boskos Project: ${LEASED_PROJECT} ==="
-            "${BOSKOSCTL[@]}" release --name="${LEASED_PROJECT}" --target-state=free || true
-          fi
-          exit $rc
-        }
-        trap cleanup EXIT INT TERM
-
-        ( "${BOSKOSCTL[@]}" heartbeat --resource "${RESOURCE}" --period=30s --retries=8 --timeout=920m || true
-          [ -e "${TEARDOWN_SENTINEL}" ] || kill -TERM $$ ) &
-        HEARTBEAT_PID=$!
-
-        run_step() { "$@" & STEP_PID=$!; wait "${STEP_PID}"; }
-
-        run_step ./hack/ci-teardown.sh || true
-        run_step ./hack/ci-connection-test.sh
-        run_step ./hack/ci-deploy.sh
-        run_step ./hack/ci-eval-pr.sh
-      resources:
-        requests:
-          memory: "1Gi"
-          cpu: "500m"
-      volumeMounts: *volume_mounts_shared
-    volumes: *volumes_shared
+  spec: *validated_capabilities_spec
+- name: ci-kube-agents-validated-capabilities-3
+  # Notes: https://github.com/gke-labs/kube-agents/blob/main/docs/prow-jobs/periodics.md#ci-kube-agents-validated-capabilities-3
+  cluster: build-kube-agents
+  cron: "0 14 * * 6,0"
+  max_concurrency: 1
+  decorate: true
+  decoration_config: *validated_capabilities_decoration
+  annotations:
+    testgrid-create-test-group: "false"
+    description: Validated Capabilities lane, job 3 of 6, Saturday 14:00 UTC with a Sunday backup, and on Rerun. The whole kube-agents Validated Capabilities suite graded on a GA release's published images (the newest; Saturday's on the Sunday backup) under spec.mode next, 2 repetitions per case per build, on its own project (gke-labs/kube-agents#3978).
+  extra_refs:
+  - org: gke-labs
+    repo: kube-agents
+    base_ref: main
+    workdir: true
+  spec: *validated_capabilities_spec
+- name: ci-kube-agents-validated-capabilities-4
+  # Notes: https://github.com/gke-labs/kube-agents/blob/main/docs/prow-jobs/periodics.md#ci-kube-agents-validated-capabilities-4
+  cluster: build-kube-agents
+  cron: "0 14 * * 6,0"
+  max_concurrency: 1
+  decorate: true
+  decoration_config: *validated_capabilities_decoration
+  annotations:
+    testgrid-create-test-group: "false"
+    description: Validated Capabilities lane, job 4 of 6, Saturday 14:00 UTC with a Sunday backup, and on Rerun. The whole kube-agents Validated Capabilities suite graded on a GA release's published images (the newest; Saturday's on the Sunday backup) under spec.mode next, 2 repetitions per case per build, on its own project (gke-labs/kube-agents#3978).
+  extra_refs:
+  - org: gke-labs
+    repo: kube-agents
+    base_ref: main
+    workdir: true
+  spec: *validated_capabilities_spec
+- name: ci-kube-agents-validated-capabilities-5
+  # Notes: https://github.com/gke-labs/kube-agents/blob/main/docs/prow-jobs/periodics.md#ci-kube-agents-validated-capabilities-5
+  cluster: build-kube-agents
+  cron: "0 14 * * 6,0"
+  max_concurrency: 1
+  decorate: true
+  decoration_config: *validated_capabilities_decoration
+  annotations:
+    testgrid-create-test-group: "false"
+    description: Validated Capabilities lane, job 5 of 6, Saturday 14:00 UTC with a Sunday backup, and on Rerun. The whole kube-agents Validated Capabilities suite graded on a GA release's published images (the newest; Saturday's on the Sunday backup) under spec.mode next, 2 repetitions per case per build, on its own project (gke-labs/kube-agents#3978).
+  extra_refs:
+  - org: gke-labs
+    repo: kube-agents
+    base_ref: main
+    workdir: true
+  spec: *validated_capabilities_spec
+- name: ci-kube-agents-validated-capabilities-6
+  # Notes: https://github.com/gke-labs/kube-agents/blob/main/docs/prow-jobs/periodics.md#ci-kube-agents-validated-capabilities-6
+  cluster: build-kube-agents
+  cron: "0 14 * * 6,0"
+  max_concurrency: 1
+  decorate: true
+  decoration_config: *validated_capabilities_decoration
+  annotations:
+    testgrid-create-test-group: "false"
+    description: Validated Capabilities lane, job 6 of 6, Saturday 14:00 UTC with a Sunday backup, and on Rerun. The whole kube-agents Validated Capabilities suite graded on a GA release's published images (the newest; Saturday's on the Sunday backup) under spec.mode next, 2 repetitions per case per build, on its own project (gke-labs/kube-agents#3978).
+  extra_refs:
+  - org: gke-labs
+    repo: kube-agents
+    base_ref: main
+    workdir: true
+  spec: *validated_capabilities_spec
 - name: ci-kube-agents-eval-nightly-main-c
   # Notes: https://github.com/gke-labs/kube-agents/blob/main/docs/prow-jobs/periodics.md#ci-kube-agents-eval-nightly-main-c
   cluster: build-kube-agents
