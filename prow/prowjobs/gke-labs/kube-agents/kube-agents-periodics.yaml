@@ -3290,8 +3290,7 @@ periodics:
   # scheduled start that falls while the last run is unfinished, so a
   # re-record in progress (about two hours) skips the ticks under it rather
   # than queueing them. The gate caps triggers at four a day and never
-  # triggers from four hours before the nightly's 00:00 UTC checkout to two
-  # hours after it.
+  # triggers in the two hours before the nightly's 00:00 UTC checkout.
   cron: "17,47 * * * *"
   max_concurrency: 1
   decorate: true
