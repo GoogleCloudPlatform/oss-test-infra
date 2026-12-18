@@ -3382,7 +3382,7 @@ periodics:
     # No TestGrid tab: the job log says why each tick did or did not record,
     # and a recording is read through the replay cache's records.
     testgrid-create-test-group: "false"
-    description: Re-records the presubmit replay cases on main, as the nightly recorder, when presubmits show main's prompts moved since the newest recording; at most four a day. Shipped switched off (EVAL_REPLAY_RERECORD=false).
+    description: Re-records the presubmit replay cases on main, as the nightly recorder, when presubmits show main's prompts moved since the newest recording; at most four a day. Switched on (EVAL_REPLAY_RERECORD=true).
   extra_refs:
   - org: gke-labs
     repo: kube-agents
@@ -3406,15 +3406,19 @@ periodics:
         # "false" stops every tick at the gate, before any read; the next run
         # reads the job without it. hack/ci-env.sh and hack/ci-eval-pr.sh
         # refuse the re-record anywhere but this job, a periodic on main's
-        # history. Shipped off: turn it on once the pre-record check below
-        # passes on healthy pool projects (kube-agents
-        # hack/replay-proxy/README.md, "Re-recording after main's prompts
-        # move"), since a presubmit leased into the same project can reach a
-        # recording, as it can the nightly's (gke-labs/kube-agents#9151).
-        export EVAL_REPLAY_RERECORD="false"
-        # Enforced here, unlike on the nightly: a project whose answer path a
-        # presubmit left state on records nothing, and the eval stops before
-        # its cases (require_replay_rerecord_recording) rather than spend them.
+        # history (kube-agents hack/replay-proxy/README.md, "Re-recording after
+        # main's prompts move"). Turning presubmit replay off stops new
+        # triggers (the gate counts only replaying presubmits' lines); lines
+        # from before can still trigger until the next nightly. To stop at
+        # once, also set EVAL_REPLAY_RERECORD=false here.
+        export EVAL_REPLAY_RERECORD="true"
+        # Enforced here, unlike on the nightly, on every check whose leftover
+        # can change a recorded answer: under EVAL_REPLAY_RERECORD the
+        # post-deploy check runs all but the IAM one, so a project where a
+        # presubmit left state that can reach the answer path records nothing,
+        # and the eval stops before its cases (require_replay_rerecord_recording)
+        # rather than spend them. The IAM check runs report-only before the
+        # claim (below).
         export EVAL_REPLAY_PRERECORD_ENFORCE="true"
 
         # ─── The gate, before anything is installed or leased ─────────────────
@@ -3422,8 +3426,10 @@ periodics:
         # line. A tick that does not trigger ends green here; a read or claim
         # that failed ends red, since a missing grant would otherwise read as
         # a quiet day. The first call writes nothing (--dry-run); the second,
-        # once a project is leased, decides again and writes the claim the cap
-        # counts, so a tick that gets no lease spends none of the day's four.
+        # once a project is leased, torn down and checked, decides again and
+        # writes the claim the cap counts, so a tick that gets no lease, or a
+        # project the pre-claim check cannot run on, spends none of the day's
+        # four.
         REPLAY_RERECORD_GATE=(python3 hack/replay-proxy/rerecord_gate.py --build "${BUILD_ID}")
         gate_trigger() {
           python3 -c 'import json, sys; sys.exit(0 if json.loads(sys.stdin.read()).get("trigger") is True else 1)'
@@ -3559,7 +3565,18 @@ periodics:
 
         run_step() { "$@" & STEP_PID=$!; wait "${STEP_PID}"; }
 
-        # ─── The claim, once a project is leased ──────────────────────────────
+        # Clean up any leftover state if a previous job was hard-killed
+        run_step ./hack/ci-teardown.sh || true
+        run_step ./hack/ci-connection-test.sh
+
+        # ─── The pre-claim check ──────────────────────────────────────────────
+        # The pre-record check's IAM check, report-only (kube-agents
+        # hack/ci-replay-preclaim-check.sh): its findings land in the job's
+        # artifacts and block nothing. A check that cannot run fails this step,
+        # and the cleanup trap gives the project back with no claim written.
+        run_step ./hack/ci-replay-preclaim-check.sh
+
+        # ─── The claim, once a project is leased and checked ──────────────────
         # The gate decides again and writes this tick's claim; anything but a
         # trigger releases the project unused.
         gate_rc=0
@@ -3574,9 +3591,6 @@ periodics:
           exit 0
         fi
 
-        # Clean up any leftover state if a previous job was hard-killed
-        run_step ./hack/ci-teardown.sh || true
-        run_step ./hack/ci-connection-test.sh
         run_step ./hack/ci-deploy.sh
         run_step ./hack/ci-eval-pr.sh
       resources:
