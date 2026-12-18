@@ -539,7 +539,7 @@ periodics:
         # shellcheck source=/dev/null
         source scripts/release/common.sh
         git fetch --quiet --tags https://github.com/gke-labs/kube-agents.git
-        NEWEST_GA_TAG="$(get_latest_ga_tag)"
+        NEWEST_GA_TAG="${VALCAP_RELEASE_OVERRIDE:-$(get_latest_ga_tag)}"
         if [ -z "${NEWEST_GA_TAG}" ]; then
           echo "ERROR: no GA version tag in the clone; nothing to certify" >&2
           exit 1
