@@ -663,6 +663,9 @@ periodics:
         run_step ./hack/ci-connection-test.sh
         run_step ./hack/ci-deploy.sh
         run_step ./hack/ci-eval-pr.sh
+      env:
+      - name: VALCAP_RELEASE_OVERRIDE
+        value: 1.0.0-rc.1
       resources:
         requests:
           memory: "1Gi"
