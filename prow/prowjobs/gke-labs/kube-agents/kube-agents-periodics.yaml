@@ -3282,9 +3282,12 @@ periodics:
         # from before can still trigger until the next nightly. To stop at
         # once, also set EVAL_REPLAY_RERECORD=false here.
         export EVAL_REPLAY_RERECORD="true"
-        # Enforced here, unlike on the nightly: a project whose answer path a
-        # presubmit left state on records nothing, and the eval stops before
-        # its cases (require_replay_rerecord_recording) rather than spend them.
+        # Enforced here, unlike on the nightly, on the answer path alone: under
+        # EVAL_REPLAY_RERECORD the post-deploy check runs check_answer_path
+        # only, so a project whose answer path a presubmit moved records
+        # nothing, and the eval stops before its cases
+        # (require_replay_rerecord_recording) rather than spend them. The
+        # other seven checks run report-only before the claim (below).
         export EVAL_REPLAY_PRERECORD_ENFORCE="true"
 
         # ─── The gate, before anything is installed or leased ─────────────────
@@ -3292,8 +3295,10 @@ periodics:
         # line. A tick that does not trigger ends green here; a read or claim
         # that failed ends red, since a missing grant would otherwise read as
         # a quiet day. The first call writes nothing (--dry-run); the second,
-        # once a project is leased, decides again and writes the claim the cap
-        # counts, so a tick that gets no lease spends none of the day's four.
+        # once a project is leased, torn down and checked, decides again and
+        # writes the claim the cap counts, so a tick that gets no lease, or a
+        # project the pre-claim check cannot run on, spends none of the day's
+        # four.
         REPLAY_RERECORD_GATE=(python3 hack/replay-proxy/rerecord_gate.py --build "${BUILD_ID}")
         gate_trigger() {
           python3 -c 'import json, sys; sys.exit(0 if json.loads(sys.stdin.read()).get("trigger") is True else 1)'
@@ -3429,7 +3434,18 @@ periodics:
 
         run_step() { "$@" & STEP_PID=$!; wait "${STEP_PID}"; }
 
-        # ─── The claim, once a project is leased ──────────────────────────────
+        # Clean up any leftover state if a previous job was hard-killed
+        run_step ./hack/ci-teardown.sh || true
+        run_step ./hack/ci-connection-test.sh
+
+        # ─── The pre-claim check ──────────────────────────────────────────────
+        # Seven of the pre-record check's eight checks, report-only (kube-agents
+        # hack/ci-replay-preclaim-check.sh): their findings land in the job's
+        # artifacts and block nothing. A check that cannot run fails this step,
+        # and the cleanup trap gives the project back with no claim written.
+        run_step ./hack/ci-replay-preclaim-check.sh
+
+        # ─── The claim, once a project is leased and checked ──────────────────
         # The gate decides again and writes this tick's claim; anything but a
         # trigger releases the project unused.
         gate_rc=0
@@ -3444,9 +3460,6 @@ periodics:
           exit 0
         fi
 
-        # Clean up any leftover state if a previous job was hard-killed
-        run_step ./hack/ci-teardown.sh || true
-        run_step ./hack/ci-connection-test.sh
         run_step ./hack/ci-deploy.sh
         run_step ./hack/ci-eval-pr.sh
       resources:
