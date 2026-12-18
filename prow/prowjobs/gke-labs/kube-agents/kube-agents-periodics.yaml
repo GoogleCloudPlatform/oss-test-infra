@@ -3252,7 +3252,7 @@ periodics:
     # No TestGrid tab: the job log says why each tick did or did not record,
     # and a recording is read through the replay cache's records.
     testgrid-create-test-group: "false"
-    description: Re-records the presubmit replay cases on main, as the nightly recorder, when presubmits show main's prompts moved since the newest recording; at most four a day. Shipped switched off (EVAL_REPLAY_RERECORD=false).
+    description: Re-records the presubmit replay cases on main, as the nightly recorder, when presubmits show main's prompts moved since the newest recording; at most four a day. Switched on (EVAL_REPLAY_RERECORD=true).
   extra_refs:
   - org: gke-labs
     repo: kube-agents
@@ -3276,12 +3276,12 @@ periodics:
         # "false" stops every tick at the gate, before any read; the next run
         # reads the job without it. hack/ci-env.sh and hack/ci-eval-pr.sh
         # refuse the re-record anywhere but this job, a periodic on main's
-        # history. Shipped off: turn it on once the pre-record check below
-        # passes on healthy pool projects (kube-agents
-        # hack/replay-proxy/README.md, "Re-recording after main's prompts
-        # move"), since a presubmit leased into the same project can reach a
-        # recording, as it can the nightly's (gke-labs/kube-agents#9151).
-        export EVAL_REPLAY_RERECORD="false"
+        # history (kube-agents hack/replay-proxy/README.md, "Re-recording after
+        # main's prompts move"). Turning presubmit replay off stops new
+        # triggers (the gate counts only replaying presubmits' lines); lines
+        # from before can still trigger until the next nightly. To stop at
+        # once, also set EVAL_REPLAY_RERECORD=false here.
+        export EVAL_REPLAY_RERECORD="true"
         # Enforced here, unlike on the nightly: a project whose answer path a
         # presubmit left state on records nothing, and the eval stops before
         # its cases (require_replay_rerecord_recording) rather than spend them.
