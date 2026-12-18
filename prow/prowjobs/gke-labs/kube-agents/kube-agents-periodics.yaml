@@ -521,7 +521,7 @@ periodics:
       bucket: kube-agents-evals-nightly-logs
   annotations:
     testgrid-create-test-group: "false"
-    description: Validated Capabilities lane, job 1 of 6, Saturday 14:00 UTC with a Sunday backup, and on Rerun. The whole kube-agents Validated Capabilities suite graded on a GA release's published images (the newest; Saturday's on the Sunday backup) under spec.mode next, 2 repetitions per case per build, on its own project (gke-labs/kube-agents#3978).
+    description: Validated Capabilities lane, job 1 of 12, Saturday 14:00 UTC with a Sunday backup, and on Rerun. The whole kube-agents Validated Capabilities suite graded on a GA release's published images (the newest; Saturday's on the Sunday backup) under spec.mode next, 1 repetition per case per build, on its own project (gke-labs/kube-agents#3978).
   extra_refs:
   - org: gke-labs
     repo: kube-agents
@@ -578,7 +578,7 @@ periodics:
         export MODEL_PROVIDER MODEL_DEFAULT_NAME
         export AGENT_MODEL_OVERRIDE="${MODEL_DEFAULT_NAME}"
         export EVAL_TASK_PARALLELISM="1"
-        export EVAL_REPETITIONS="2"
+        export EVAL_REPETITIONS="1"
         export EVAL_BASELINE_STORE="gs://kube-agents-evals-bench/evidence"
         BOSKOSCTL_VERSION="v0.0.0-20260730151943-11fb0c84248b"
         if ! command -v boskosctl >/dev/null; then
@@ -681,7 +681,7 @@ periodics:
   decoration_config: *validated_capabilities_decoration
   annotations:
     testgrid-create-test-group: "false"
-    description: Validated Capabilities lane, job 2 of 6, Saturday 14:00 UTC with a Sunday backup, and on Rerun. The whole kube-agents Validated Capabilities suite graded on a GA release's published images (the newest; Saturday's on the Sunday backup) under spec.mode next, 2 repetitions per case per build, on its own project (gke-labs/kube-agents#3978).
+    description: Validated Capabilities lane, job 2 of 12, Saturday 14:00 UTC with a Sunday backup, and on Rerun. The whole kube-agents Validated Capabilities suite graded on a GA release's published images (the newest; Saturday's on the Sunday backup) under spec.mode next, 1 repetition per case per build, on its own project (gke-labs/kube-agents#3978).
   extra_refs:
   - org: gke-labs
     repo: kube-agents
@@ -697,7 +697,7 @@ periodics:
   decoration_config: *validated_capabilities_decoration
   annotations:
     testgrid-create-test-group: "false"
-    description: Validated Capabilities lane, job 3 of 6, Saturday 14:00 UTC with a Sunday backup, and on Rerun. The whole kube-agents Validated Capabilities suite graded on a GA release's published images (the newest; Saturday's on the Sunday backup) under spec.mode next, 2 repetitions per case per build, on its own project (gke-labs/kube-agents#3978).
+    description: Validated Capabilities lane, job 3 of 12, Saturday 14:00 UTC with a Sunday backup, and on Rerun. The whole kube-agents Validated Capabilities suite graded on a GA release's published images (the newest; Saturday's on the Sunday backup) under spec.mode next, 1 repetition per case per build, on its own project (gke-labs/kube-agents#3978).
   extra_refs:
   - org: gke-labs
     repo: kube-agents
@@ -713,7 +713,7 @@ periodics:
   decoration_config: *validated_capabilities_decoration
   annotations:
     testgrid-create-test-group: "false"
-    description: Validated Capabilities lane, job 4 of 6, Saturday 14:00 UTC with a Sunday backup, and on Rerun. The whole kube-agents Validated Capabilities suite graded on a GA release's published images (the newest; Saturday's on the Sunday backup) under spec.mode next, 2 repetitions per case per build, on its own project (gke-labs/kube-agents#3978).
+    description: Validated Capabilities lane, job 4 of 12, Saturday 14:00 UTC with a Sunday backup, and on Rerun. The whole kube-agents Validated Capabilities suite graded on a GA release's published images (the newest; Saturday's on the Sunday backup) under spec.mode next, 1 repetition per case per build, on its own project (gke-labs/kube-agents#3978).
   extra_refs:
   - org: gke-labs
     repo: kube-agents
@@ -729,7 +729,7 @@ periodics:
   decoration_config: *validated_capabilities_decoration
   annotations:
     testgrid-create-test-group: "false"
-    description: Validated Capabilities lane, job 5 of 6, Saturday 14:00 UTC with a Sunday backup, and on Rerun. The whole kube-agents Validated Capabilities suite graded on a GA release's published images (the newest; Saturday's on the Sunday backup) under spec.mode next, 2 repetitions per case per build, on its own project (gke-labs/kube-agents#3978).
+    description: Validated Capabilities lane, job 5 of 12, Saturday 14:00 UTC with a Sunday backup, and on Rerun. The whole kube-agents Validated Capabilities suite graded on a GA release's published images (the newest; Saturday's on the Sunday backup) under spec.mode next, 1 repetition per case per build, on its own project (gke-labs/kube-agents#3978).
   extra_refs:
   - org: gke-labs
     repo: kube-agents
@@ -745,13 +745,143 @@ periodics:
   decoration_config: *validated_capabilities_decoration
   annotations:
     testgrid-create-test-group: "false"
-    description: Validated Capabilities lane, job 6 of 6, Saturday 14:00 UTC with a Sunday backup, and on Rerun. The whole kube-agents Validated Capabilities suite graded on a GA release's published images (the newest; Saturday's on the Sunday backup) under spec.mode next, 2 repetitions per case per build, on its own project (gke-labs/kube-agents#3978).
+    description: Validated Capabilities lane, job 6 of 12, Saturday 14:00 UTC with a Sunday backup, and on Rerun. The whole kube-agents Validated Capabilities suite graded on a GA release's published images (the newest; Saturday's on the Sunday backup) under spec.mode next, 1 repetition per case per build, on its own project (gke-labs/kube-agents#3978).
   extra_refs:
   - org: gke-labs
     repo: kube-agents
     base_ref: main
     workdir: true
   spec: *validated_capabilities_spec
+- name: ci-kube-agents-validated-capabilities-7
+  # Notes: https://github.com/gke-labs/kube-agents/blob/main/docs/prow-jobs/periodics.md#ci-kube-agents-validated-capabilities-7
+  cluster: build-kube-agents
+  cron: "0 14 * * 6,0"
+  max_concurrency: 1
+  decorate: true
+  decoration_config: *validated_capabilities_decoration
+  annotations:
+    testgrid-create-test-group: "false"
+    description: Validated Capabilities lane, job 7 of 12, Saturday 14:00 UTC with a Sunday backup, and on Rerun. The whole kube-agents Validated Capabilities suite graded on a GA release's published images (the newest; Saturday's on the Sunday backup) under spec.mode next, 1 repetition per case per build, on its own project (gke-labs/kube-agents#3978).
+  extra_refs:
+  - org: gke-labs
+    repo: kube-agents
+    base_ref: main
+    workdir: true
+  spec: *validated_capabilities_spec
+- name: ci-kube-agents-validated-capabilities-8
+  # Notes: https://github.com/gke-labs/kube-agents/blob/main/docs/prow-jobs/periodics.md#ci-kube-agents-validated-capabilities-8
+  cluster: build-kube-agents
+  cron: "0 14 * * 6,0"
+  max_concurrency: 1
+  decorate: true
+  decoration_config: *validated_capabilities_decoration
+  annotations:
+    testgrid-create-test-group: "false"
+    description: Validated Capabilities lane, job 8 of 12, Saturday 14:00 UTC with a Sunday backup, and on Rerun. The whole kube-agents Validated Capabilities suite graded on a GA release's published images (the newest; Saturday's on the Sunday backup) under spec.mode next, 1 repetition per case per build, on its own project (gke-labs/kube-agents#3978).
+  extra_refs:
+  - org: gke-labs
+    repo: kube-agents
+    base_ref: main
+    workdir: true
+  spec: *validated_capabilities_spec
+- name: ci-kube-agents-validated-capabilities-9
+  # Notes: https://github.com/gke-labs/kube-agents/blob/main/docs/prow-jobs/periodics.md#ci-kube-agents-validated-capabilities-9
+  cluster: build-kube-agents
+  cron: "0 14 * * 6,0"
+  max_concurrency: 1
+  decorate: true
+  decoration_config: *validated_capabilities_decoration
+  annotations:
+    testgrid-create-test-group: "false"
+    description: Validated Capabilities lane, job 9 of 12, Saturday 14:00 UTC with a Sunday backup, and on Rerun. The whole kube-agents Validated Capabilities suite graded on a GA release's published images (the newest; Saturday's on the Sunday backup) under spec.mode next, 1 repetition per case per build, on its own project (gke-labs/kube-agents#3978).
+  extra_refs:
+  - org: gke-labs
+    repo: kube-agents
+    base_ref: main
+    workdir: true
+  spec: *validated_capabilities_spec
+- name: ci-kube-agents-validated-capabilities-10
+  # Notes: https://github.com/gke-labs/kube-agents/blob/main/docs/prow-jobs/periodics.md#ci-kube-agents-validated-capabilities-10
+  cluster: build-kube-agents
+  cron: "0 14 * * 6,0"
+  max_concurrency: 1
+  decorate: true
+  decoration_config: *validated_capabilities_decoration
+  annotations:
+    testgrid-create-test-group: "false"
+    description: Validated Capabilities lane, job 10 of 12, Saturday 14:00 UTC with a Sunday backup, and on Rerun. The whole kube-agents Validated Capabilities suite graded on a GA release's published images (the newest; Saturday's on the Sunday backup) under spec.mode next, 1 repetition per case per build, on its own project (gke-labs/kube-agents#3978).
+  extra_refs:
+  - org: gke-labs
+    repo: kube-agents
+    base_ref: main
+    workdir: true
+  spec: *validated_capabilities_spec
+- name: ci-kube-agents-validated-capabilities-11
+  # Notes: https://github.com/gke-labs/kube-agents/blob/main/docs/prow-jobs/periodics.md#ci-kube-agents-validated-capabilities-11
+  cluster: build-kube-agents
+  cron: "0 14 * * 6,0"
+  max_concurrency: 1
+  decorate: true
+  decoration_config: *validated_capabilities_decoration
+  annotations:
+    testgrid-create-test-group: "false"
+    description: Validated Capabilities lane, job 11 of 12, Saturday 14:00 UTC with a Sunday backup, and on Rerun. The whole kube-agents Validated Capabilities suite graded on a GA release's published images (the newest; Saturday's on the Sunday backup) under spec.mode next, 1 repetition per case per build, on its own project (gke-labs/kube-agents#3978).
+  extra_refs:
+  - org: gke-labs
+    repo: kube-agents
+    base_ref: main
+    workdir: true
+  spec: *validated_capabilities_spec
+- name: ci-kube-agents-validated-capabilities-12
+  # Notes: https://github.com/gke-labs/kube-agents/blob/main/docs/prow-jobs/periodics.md#ci-kube-agents-validated-capabilities-12
+  cluster: build-kube-agents
+  cron: "0 14 * * 6,0"
+  max_concurrency: 1
+  decorate: true
+  decoration_config: *validated_capabilities_decoration
+  annotations:
+    testgrid-create-test-group: "false"
+    description: Validated Capabilities lane, job 12 of 12, Saturday 14:00 UTC with a Sunday backup, and on Rerun. The whole kube-agents Validated Capabilities suite graded on a GA release's published images (the newest; Saturday's on the Sunday backup) under spec.mode next, 1 repetition per case per build, on its own project (gke-labs/kube-agents#3978).
+  extra_refs:
+  - org: gke-labs
+    repo: kube-agents
+    base_ref: main
+    workdir: true
+  spec: *validated_capabilities_spec
+- name: ci-kube-agents-validated-capabilities-publish
+  # Notes: https://github.com/gke-labs/kube-agents/blob/main/docs/prow-jobs/periodics.md#ci-kube-agents-validated-capabilities-publish
+  cluster: build-kube-agents
+  cron: "0 12 * * 1"
+  max_concurrency: 1
+  decorate: true
+  decoration_config:
+    timeout: 60m
+    grace_period: 5m
+    gcs_configuration:
+      bucket: kube-agents-evals-nightly-logs
+  annotations:
+    testgrid-create-test-group: "false"
+    description: Validated Capabilities lane's publish job, Monday 12:00 UTC and on Rerun. Writes the Validated Capabilities list for the release the lane graded last into its artifacts, for each release's packaging to carry (gke-labs/kube-agents#8633).
+  extra_refs:
+  - org: gke-labs
+    repo: kube-agents
+    base_ref: main
+    workdir: true
+  spec:
+    serviceAccountName: eval-baseline-recorder
+    containers:
+    - image: gcr.io/k8s-staging-test-infra/kubekins-e2e:latest-1.34
+      command:
+      - /bin/bash
+      - -c
+      - |
+        set -euo pipefail
+        git fetch --quiet --tags https://github.com/gke-labs/kube-agents.git
+        python3 scripts/eval_dashboard/publish_validated_list.py publish --out "${ARTIFACTS:-/logs/artifacts}/validated-capabilities.json"
+      resources:
+        requests:
+          cpu: 500m
+          memory: 1Gi
 - name: ci-kube-agents-eval-nightly-main-c
   # Notes: https://github.com/gke-labs/kube-agents/blob/main/docs/prow-jobs/periodics.md#ci-kube-agents-eval-nightly-main-c
   cluster: build-kube-agents
@@ -3199,6 +3329,255 @@ periodics:
 
         run_step() { "$@" & STEP_PID=$!; wait "${STEP_PID}"; }
 
+        run_step ./hack/ci-teardown.sh || true
+        run_step ./hack/ci-connection-test.sh
+        run_step ./hack/ci-deploy.sh
+        run_step ./hack/ci-eval-pr.sh
+      resources:
+        requests:
+          memory: "1Gi"
+          cpu: "500m"
+      volumeMounts: *volume_mounts_shared
+    volumes: *volumes_shared
+- name: ci-kube-agents-replay-rerecord
+  # The inference-replay re-record (gke-labs/kube-agents,
+  # hack/replay-proxy/README.md, "Re-recording after main's prompts move").
+  # Presubmits replay the cases in hack/eval/replay-presubmit-cases.txt from
+  # what the nightlies recorded; a prompt, tool or LiteLLM change merged
+  # during the day changes those requests' keys, and until the next night
+  # every presubmit runs them live. Every half hour this job runs
+  # hack/replay-proxy/rerecord_gate.py, which reads the replay cache's newest
+  # recordings and the presubmits' shadow lines since, and triggers only when
+  # runs of two different pull requests show a front-door or platform
+  # conversation root no recording has. Most ticks end there, before the
+  # lease and before any install. On a trigger it leases a pool project and
+  # runs the nightly's path under EVAL_REPLAY_RERECORD=true: those cases only,
+  # three repetitions each, the proxy in record mode, and the collector
+  # publishing to gs://kube-agents-replay-cache as the nightly's does. The
+  # shadow lines only decide whether to spend a run, never what is served:
+  # the run is main's code, as the recorder. It appends nothing to the
+  # evidence store and publishes no dashboard data. Otherwise it copies
+  # ci-kube-agents-eval-replay-lane: the identity, provisioning, deploy and
+  # nightly model pair, so its answers key as the nightlies' do.
+  cluster: build-kube-agents
+  # Every half hour, off the hour. A cron, not an interval: Prow drops a
+  # scheduled start that falls while the last run is unfinished, so a
+  # re-record in progress (about two hours) skips the ticks under it rather
+  # than queueing them. The gate caps triggers at four a day and never
+  # triggers in the two hours before the nightly's 00:00 UTC checkout.
+  cron: "17,47 * * * *"
+  max_concurrency: 1
+  decorate: true
+  decoration_config:
+    # The gate takes a minute or two. A re-record is the presubmit's
+    # provisioning and deploy (about 64 minutes on a measured presubmit) plus
+    # 15 units at parallelism 4 (about 25 minutes) and the teardown; 240m
+    # leaves room for a slow deploy and still frees the lease before the
+    # next trigger could start.
+    timeout: 240m
+    grace_period: 5m
+    # The nightlies' bucket: this job runs as eval-baseline-recorder, which
+    # cannot write the cluster default gs://kube-agents-prow (see
+    # ci-kube-agents-eval-nightly's gcs_configuration).
+    gcs_configuration:
+      bucket: kube-agents-evals-nightly-logs
+  annotations:
+    # No TestGrid tab: the job log says why each tick did or did not record,
+    # and a recording is read through the replay cache's records.
+    testgrid-create-test-group: "false"
+    description: Re-records the presubmit replay cases on main, as the nightly recorder, when presubmits show main's prompts moved since the newest recording; at most four a day. Shipped switched off (EVAL_REPLAY_RERECORD=false).
+  extra_refs:
+  - org: gke-labs
+    repo: kube-agents
+    base_ref: main
+    workdir: true
+  spec:
+    # The nightly recorder: the one identity that can create objects in
+    # gs://kube-agents-replay-cache (the recordings and the gate's claims
+    # under rerecord-claims/) and whose run hack/ci-env.sh files as a trusted
+    # nightly. Its objectViewer on gs://kube-agents-replay-shadow is what the
+    # gate reads the presubmits' lines with. No pull-request code runs as it.
+    serviceAccountName: eval-baseline-recorder
+    containers:
+    - image: gcr.io/k8s-staging-test-infra/kubekins-e2e:latest-1.34
+      command:
+      - /bin/bash
+      - -c
+      - |
+        set -euo pipefail
+        # ─── The kill switch ───────────────────────────────────────────────────
+        # "false" stops every tick at the gate, before any read; the next run
+        # reads the job without it. hack/ci-env.sh and hack/ci-eval-pr.sh
+        # refuse the re-record anywhere but this job, a periodic on main's
+        # history. Shipped off: turn it on once the pre-record check below
+        # passes on healthy pool projects (kube-agents
+        # hack/replay-proxy/README.md, "Re-recording after main's prompts
+        # move"), since a presubmit leased into the same project can reach a
+        # recording, as it can the nightly's (gke-labs/kube-agents#9151).
+        export EVAL_REPLAY_RERECORD="false"
+        # Enforced here, unlike on the nightly: a project whose answer path a
+        # presubmit left state on records nothing, and the eval stops before
+        # its cases (require_replay_rerecord_recording) rather than spend them.
+        export EVAL_REPLAY_PRERECORD_ENFORCE="true"
+
+        # ─── The gate, before anything is installed or leased ─────────────────
+        # stdlib Python plus gcloud, from main's checkout. It prints one JSON
+        # line. A tick that does not trigger ends green here; a read or claim
+        # that failed ends red, since a missing grant would otherwise read as
+        # a quiet day. The first call writes nothing (--dry-run); the second,
+        # once a project is leased, decides again and writes the claim the cap
+        # counts, so a tick that gets no lease spends none of the day's four.
+        REPLAY_RERECORD_GATE=(python3 hack/replay-proxy/rerecord_gate.py --build "${BUILD_ID}")
+        gate_trigger() {
+          python3 -c 'import json, sys; sys.exit(0 if json.loads(sys.stdin.read()).get("trigger") is True else 1)'
+        }
+        gate_rc=0
+        decision="$("${REPLAY_RERECORD_GATE[@]}" --dry-run < /dev/null)" || gate_rc=$?
+        echo "Re-record gate: ${decision}"
+        if [ "${gate_rc}" -ne 0 ]; then
+          echo "ERROR: the re-record gate could not decide (the line above names the error class)."
+          exit 1
+        fi
+        if ! gate_trigger <<< "${decision}"; then
+          echo "Re-record gate: nothing to record on this tick."
+          exit 0
+        fi
+
+        # procps for pkill: cleanup() uses it to reap the heartbeat's
+        # boskosctl child, and its `|| true` would swallow a missing binary.
+        apt-get update && apt-get install -y --no-install-recommends gettext-base jq procps
+        command -v gke-gcloud-auth-plugin >/dev/null
+        curl -LsSf https://astral.sh/uv/install.sh | sh
+        export PATH="$HOME/.local/bin:$PATH"
+        # kube-agents' own installer: one pinned version, checked against a pinned
+        # sha256, no third-party script (gke-labs/kube-agents#8667).
+        bash ./hack/install-opentofu.sh
+        tofu version
+        # Assigned, then exported, so an unreadable key stops the run.
+        GEMINI_API_KEY="$(cat /etc/gemini-secret/GEMINI_API_KEY)"
+        export GEMINI_API_KEY
+        # The bench verifier reads back the GitHub ledger issue the run
+        # published and grades its contents; ledger_issue_contains has no
+        # other credential source, and the *-infra repos are private.
+        BENCH_GITHUB_TOKEN="$(cat /etc/bench-github-token/BENCH_GITHUB_TOKEN)"
+        export BENCH_GITHUB_TOKEN
+        # hack/ci-eval-pr.sh mints a 1-hour installation token per
+        # devops-bench invocation and overwrites BENCH_GITHUB_TOKEN with it
+        # (gke-labs/kube-agents#994, #6240).
+        export EVAL_LEDGER_APP_KEY_FILE="/etc/ledger-app-key/key.pem"
+        export EVAL_LEDGER_APP_KEY_FILES="/etc/ledger-app-key/key.pem /etc/ledger-app-key-2/key.pem /etc/ledger-app-key-3/key.pem /etc/ledger-app-key-4/key.pem /etc/ledger-app-key-5/key.pem"
+        # Turns on the in-cluster token minter (see ci-kube-agents-eval-nightly).
+        export EVAL_GITHUB_APP_ID="4675512"
+        export REQUIRE_CACHE="true"
+        # ─── The re-record ─────────────────────────────────────────────────────
+        # No EVAL_TIER, EVAL_FORGE, EVAL_NIGHTLY_PART, EVAL_BASELINE_STORE or
+        # EVAL_DASHBOARD_TARGET: hack/ci-eval-pr.sh replaces the matrix with
+        # the listed cases and refuses the re-record beside any of the first
+        # three. EVAL_REPETITIONS stays at the script's 3.
+        # ─── The agent model: the `nightly` pair of the eval-model Secret ─────────
+        # The pair the nightlies record with, so this job's answers key as
+        # theirs do (the replay key carries the LiteLLM config).
+        MODEL_PROVIDER="$(tr -d '[:space:]' < /etc/eval-model/nightly.provider)"
+        MODEL_DEFAULT_NAME="$(tr -d '[:space:]' < /etc/eval-model/nightly.name)"
+        : "${MODEL_PROVIDER:?eval-model Secret: nightly.provider is missing or empty}"
+        : "${MODEL_DEFAULT_NAME:?eval-model Secret: nightly.name is missing or empty}"
+        export MODEL_PROVIDER MODEL_DEFAULT_NAME
+        export AGENT_MODEL_OVERRIDE="${MODEL_DEFAULT_NAME}"
+        # The presubmit's fan-out, on the presubmit's cases.
+        export EVAL_TASK_PARALLELISM="4"
+        # ─── Ensure boskosctl is available (pinned version) ─────────────────────────
+        BOSKOSCTL_VERSION="v0.0.0-20260730151943-11fb0c84248b"
+        if ! command -v boskosctl >/dev/null; then
+          if gsutil -q cp "gs://kube-agents-prow/tools/boskosctl-${BOSKOSCTL_VERSION}" /usr/local/bin/boskosctl; then
+            chmod +x /usr/local/bin/boskosctl
+            echo "✓ boskosctl ${BOSKOSCTL_VERSION} restored from GCS"
+          else
+            echo "boskosctl ${BOSKOSCTL_VERSION} not in GCS; falling back to the module proxy"
+            for attempt in 1 2 3; do
+              if GOBIN=/usr/local/bin go install "sigs.k8s.io/boskos/cmd/boskosctl@${BOSKOSCTL_VERSION}"; then
+                break
+              fi
+              if [ "${attempt}" -eq 3 ]; then
+                echo "ERROR: go install boskosctl failed 3 times; proxy.golang.org is the usual cause"
+                exit 1
+              fi
+              echo "go install attempt ${attempt} failed; retrying in $((attempt * 15))s"
+              sleep "$((attempt * 15))"
+            done
+          fi
+        fi
+
+        # ─── Boskos Lease, Heartbeat & Cleanup Handler ──────────────────────────────
+        BOSKOS_SERVER="http://boskos.boskos.svc.cluster.local"
+        BOSKOS_RESOURCE_TYPE="kube-agents-evals-project"
+        BOSKOS_OWNER="${JOB_NAME}-${BUILD_ID}"
+        BOSKOSCTL=(boskosctl --server-url="${BOSKOS_SERVER}" --owner-name="${BOSKOS_OWNER}")
+
+        echo "=== [$(date -u +'%Y-%m-%dT%H:%M:%SZ')] Leasing GCP Project from Boskos ==="
+        # 5m, half the presubmit's 10m: a re-record is an optimisation, so on
+        # a pool the presubmits have filled it gives up rather than wait in
+        # line with them. A tick that gets no lease has written no claim, and
+        # the next tick decides again.
+        if ! RESOURCE="$("${BOSKOSCTL[@]}" acquire --type="${BOSKOS_RESOURCE_TYPE}" \
+          --state=free --target-state=busy --timeout=5m)"; then
+          echo "Re-record: no pool project was free within 5m; nothing recorded on this tick."
+          exit 0
+        fi
+        LEASED_PROJECT="$(echo "${RESOURCE}" | jq -r .name)"
+        if [ -z "${LEASED_PROJECT}" ] || [ "${LEASED_PROJECT}" = "null" ]; then
+          echo "ERROR: could not parse leased project from: ${RESOURCE}"
+          exit 1
+        fi
+        export PROJECT_ID="${LEASED_PROJECT}"
+        echo "✓ Successfully leased project: ${PROJECT_ID}"
+
+        TEARDOWN_DIR="$(mktemp -d)"
+        TEARDOWN_SENTINEL="${TEARDOWN_DIR}/teardown-begun"
+
+        # The heartbeat, the teardown and the release are
+        # ci-kube-agents-eval-nightly's; its comments say why each step is
+        # ordered as it is.
+        cleanup() {
+          local rc=$?
+          trap - EXIT INT TERM
+          touch "${TEARDOWN_SENTINEL}"
+          pkill -P "${HEARTBEAT_PID:-0}" 2>/dev/null || true
+          kill "${HEARTBEAT_PID:-}" 2>/dev/null || true
+          kill "${STEP_PID:-}" 2>/dev/null || true
+          echo "=== [$(date -u +'%Y-%m-%dT%H:%M:%SZ')] Running CI Teardown ==="
+          ./hack/ci-teardown.sh || true
+          if [ -n "${LEASED_PROJECT:-}" ] && [ "${LEASED_PROJECT}" != "null" ]; then
+            echo "=== [$(date -u +'%Y-%m-%dT%H:%M:%SZ')] Releasing Boskos Project: ${LEASED_PROJECT} ==="
+            "${BOSKOSCTL[@]}" release --name="${LEASED_PROJECT}" --target-state=free || true
+          fi
+          exit $rc
+        }
+        trap cleanup EXIT INT TERM
+
+        # This job's timeout is 240m, so a heartbeat that stops before then
+        # means the project is about to be taken away.
+        ( "${BOSKOSCTL[@]}" heartbeat --resource "${RESOURCE}" --period=30s --retries=8 --timeout=260m || true
+          [ -e "${TEARDOWN_SENTINEL}" ] || kill -TERM $$ ) &
+        HEARTBEAT_PID=$!
+
+        run_step() { "$@" & STEP_PID=$!; wait "${STEP_PID}"; }
+
+        # ─── The claim, once a project is leased ──────────────────────────────
+        # The gate decides again and writes this tick's claim; anything but a
+        # trigger releases the project unused.
+        gate_rc=0
+        decision="$("${REPLAY_RERECORD_GATE[@]}" < /dev/null)" || gate_rc=$?
+        echo "Re-record gate: ${decision}"
+        if [ "${gate_rc}" -ne 0 ]; then
+          echo "ERROR: the re-record gate could not decide or claim (the line above names the error class)."
+          exit 1
+        fi
+        if ! gate_trigger <<< "${decision}"; then
+          echo "Re-record gate: no longer triggers; the project goes back unused."
+          exit 0
+        fi
+
+        # Clean up any leftover state if a previous job was hard-killed
         run_step ./hack/ci-teardown.sh || true
         run_step ./hack/ci-connection-test.sh
         run_step ./hack/ci-deploy.sh
