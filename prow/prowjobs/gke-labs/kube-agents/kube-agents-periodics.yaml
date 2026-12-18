@@ -3282,12 +3282,13 @@ periodics:
         # from before can still trigger until the next nightly. To stop at
         # once, also set EVAL_REPLAY_RERECORD=false here.
         export EVAL_REPLAY_RERECORD="true"
-        # Enforced here, unlike on the nightly, on the answer path alone: under
-        # EVAL_REPLAY_RERECORD the post-deploy check runs check_answer_path
-        # only, so a project whose answer path a presubmit moved records
-        # nothing, and the eval stops before its cases
-        # (require_replay_rerecord_recording) rather than spend them. The
-        # other seven checks run report-only before the claim (below).
+        # Enforced here, unlike on the nightly, on every check whose leftover
+        # can change a recorded answer: under EVAL_REPLAY_RERECORD the
+        # post-deploy check runs all but the IAM one, so a project where a
+        # presubmit left state that can reach the answer path records nothing,
+        # and the eval stops before its cases (require_replay_rerecord_recording)
+        # rather than spend them. The IAM check runs report-only before the
+        # claim (below).
         export EVAL_REPLAY_PRERECORD_ENFORCE="true"
 
         # ─── The gate, before anything is installed or leased ─────────────────
@@ -3439,8 +3440,8 @@ periodics:
         run_step ./hack/ci-connection-test.sh
 
         # ─── The pre-claim check ──────────────────────────────────────────────
-        # Seven of the pre-record check's eight checks, report-only (kube-agents
-        # hack/ci-replay-preclaim-check.sh): their findings land in the job's
+        # The pre-record check's IAM check, report-only (kube-agents
+        # hack/ci-replay-preclaim-check.sh): its findings land in the job's
         # artifacts and block nothing. A check that cannot run fails this step,
         # and the cleanup trap gives the project back with no claim written.
         run_step ./hack/ci-replay-preclaim-check.sh
