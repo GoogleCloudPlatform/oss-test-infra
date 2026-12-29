@@ -227,3 +227,47 @@ postsubmits:
           requests:
             cpu: 500m
             memory: 1Gi
+  - name: post-kube-agents-pool-install-reconcile
+    # Notes: https://github.com/gke-labs/kube-agents/blob/main/docs/ci-pool-projects.md#64-the-pool-install-reconcile
+    branches:
+    - ^main$
+    run_if_changed: '^terraform/examples/full-install/pool-reconcile-targets\.json$|^terraform/examples/full-install/pool-reconcile-allow\.json$|^hack/pool_install_reconcile\.py$|^scripts/pool_install_inputs\.py$'
+    cluster: build-kube-agents
+    max_concurrency: 1
+    decorate: true
+    decoration_config:
+      timeout: 6h
+      gcs_configuration:
+        bucket: kube-agents-periodic-logs
+      grace_period: 3m
+    annotations:
+      testgrid-dashboards: googleoss-kube-agents
+      testgrid-tab-name: pool-install-reconcile-on-merge
+      description: >-
+        Plans the listed full-install resources (terraform/examples/full-install,
+        pool-reconcile-targets.json) in every pool project on merge, four at a
+        time under a Boskos lease each, and applies them. Red is a project it
+        could not plan or apply, or a plan it refused, named in
+        pool-install-reconcile.json under the job's artifacts.
+    spec:
+      serviceAccountName: pool-install-reconciler
+      containers:
+      - image: gcr.io/k8s-staging-test-infra/kubekins-e2e:latest-1.34
+        command:
+        - /bin/bash
+        - -c
+        - |
+          set -euo pipefail
+          command -v gke-gcloud-auth-plugin >/dev/null
+          bash ./hack/install-terraform.sh
+          terraform version
+          git remote add origin https://github.com/gke-labs/kube-agents.git
+          python3 hack/pool_install_reconcile.py --all --workers 4 \
+            --budget-seconds 19800 --project-ceiling-seconds 900 \
+            --stop-when-moved origin/main \
+            --boskos-server http://boskos.boskos.svc.cluster.local \
+            --boskos-owner "${JOB_NAME}-${BUILD_ID}"
+        resources:
+          requests:
+            cpu: 500m
+            memory: 1Gi
