@@ -1304,7 +1304,7 @@ periodics:
   max_concurrency: 1
   decorate: true
   decoration_config:
-    timeout: 360m
+    timeout: 420m
     grace_period: 5m
     gcs_configuration:
       bucket: kube-agents-evals-nightly-logs
@@ -1405,7 +1405,7 @@ periodics:
         }
         trap cleanup EXIT INT TERM
 
-        ( "${BOSKOSCTL[@]}" heartbeat --resource "${RESOURCE}" --period=30s --retries=8 --timeout=380m || true
+        ( "${BOSKOSCTL[@]}" heartbeat --resource "${RESOURCE}" --period=30s --retries=8 --timeout=440m || true
           [ -e "${TEARDOWN_SENTINEL}" ] || kill -TERM $$ ) &
         HEARTBEAT_PID=$!
 
@@ -1551,7 +1551,7 @@ periodics:
   max_concurrency: 1
   decorate: true
   decoration_config:
-    timeout: 360m
+    timeout: 420m
     grace_period: 5m
     gcs_configuration:
       bucket: kube-agents-evals-nightly-logs
@@ -1652,7 +1652,7 @@ periodics:
         }
         trap cleanup EXIT INT TERM
 
-        ( "${BOSKOSCTL[@]}" heartbeat --resource "${RESOURCE}" --period=30s --retries=8 --timeout=380m || true
+        ( "${BOSKOSCTL[@]}" heartbeat --resource "${RESOURCE}" --period=30s --retries=8 --timeout=440m || true
           [ -e "${TEARDOWN_SENTINEL}" ] || kill -TERM $$ ) &
         HEARTBEAT_PID=$!
 
@@ -1675,7 +1675,7 @@ periodics:
   max_concurrency: 1
   decorate: true
   decoration_config:
-    timeout: 360m
+    timeout: 420m
     grace_period: 5m
     gcs_configuration:
       bucket: kube-agents-evals-nightly-logs
@@ -1776,7 +1776,7 @@ periodics:
         }
         trap cleanup EXIT INT TERM
 
-        ( "${BOSKOSCTL[@]}" heartbeat --resource "${RESOURCE}" --period=30s --retries=8 --timeout=380m || true
+        ( "${BOSKOSCTL[@]}" heartbeat --resource "${RESOURCE}" --period=30s --retries=8 --timeout=440m || true
           [ -e "${TEARDOWN_SENTINEL}" ] || kill -TERM $$ ) &
         HEARTBEAT_PID=$!
 
@@ -1930,7 +1930,7 @@ periodics:
   max_concurrency: 1
   decorate: true
   decoration_config:
-    timeout: 360m
+    timeout: 420m
     grace_period: 5m
     gcs_configuration:
       bucket: kube-agents-evals-nightly-logs
@@ -2031,14 +2031,14 @@ periodics:
           fi
           python3 ./scripts/eval_front_door_nightly.py \
             --platform-job ci-kube-agents-eval-nightly-writers \
-            --wait-minutes "$(( 345 - SECONDS / 60 ))" \
+            --wait-minutes "$(( 405 - SECONDS / 60 ))" \
             --session-artifacts "${ARTIFACTS}" \
             --out-dir "${ARTIFACTS}/front-door-ab" || true
           exit $rc
         }
         trap cleanup EXIT INT TERM
 
-        ( "${BOSKOSCTL[@]}" heartbeat --resource "${RESOURCE}" --period=30s --retries=8 --timeout=380m || true
+        ( "${BOSKOSCTL[@]}" heartbeat --resource "${RESOURCE}" --period=30s --retries=8 --timeout=440m || true
           [ -e "${TEARDOWN_SENTINEL}" ] || kill -TERM $$ ) &
         HEARTBEAT_PID=$!
 
@@ -2192,7 +2192,7 @@ periodics:
   max_concurrency: 1
   decorate: true
   decoration_config:
-    timeout: 360m
+    timeout: 420m
     grace_period: 5m
     gcs_configuration:
       bucket: kube-agents-evals-nightly-logs
@@ -2293,14 +2293,14 @@ periodics:
           fi
           python3 ./scripts/eval_front_door_nightly.py \
             --platform-job ci-kube-agents-eval-nightly-writers-b \
-            --wait-minutes "$(( 345 - SECONDS / 60 ))" \
+            --wait-minutes "$(( 405 - SECONDS / 60 ))" \
             --session-artifacts "${ARTIFACTS}" \
             --out-dir "${ARTIFACTS}/front-door-ab" || true
           exit $rc
         }
         trap cleanup EXIT INT TERM
 
-        ( "${BOSKOSCTL[@]}" heartbeat --resource "${RESOURCE}" --period=30s --retries=8 --timeout=380m || true
+        ( "${BOSKOSCTL[@]}" heartbeat --resource "${RESOURCE}" --period=30s --retries=8 --timeout=440m || true
           [ -e "${TEARDOWN_SENTINEL}" ] || kill -TERM $$ ) &
         HEARTBEAT_PID=$!
 
@@ -2716,7 +2716,7 @@ periodics:
   max_concurrency: 1
   decorate: true
   decoration_config:
-    timeout: 360m
+    timeout: 420m
     grace_period: 5m
     gcs_configuration:
       bucket: kube-agents-evals-nightly-logs
@@ -2817,14 +2817,14 @@ periodics:
           fi
           python3 ./scripts/eval_front_door_nightly.py \
             --platform-job ci-kube-agents-eval-nightly-writers-c \
-            --wait-minutes "$(( 345 - SECONDS / 60 ))" \
+            --wait-minutes "$(( 405 - SECONDS / 60 ))" \
             --session-artifacts "${ARTIFACTS}" \
             --out-dir "${ARTIFACTS}/front-door-ab" || true
           exit $rc
         }
         trap cleanup EXIT INT TERM
 
-        ( "${BOSKOSCTL[@]}" heartbeat --resource "${RESOURCE}" --period=30s --retries=8 --timeout=380m || true
+        ( "${BOSKOSCTL[@]}" heartbeat --resource "${RESOURCE}" --period=30s --retries=8 --timeout=440m || true
           [ -e "${TEARDOWN_SENTINEL}" ] || kill -TERM $$ ) &
         HEARTBEAT_PID=$!
 
