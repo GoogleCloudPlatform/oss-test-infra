@@ -171,10 +171,10 @@ plank:
       timeout: 7200000000000 # 2h
       grace_period: 15000000000 # 15s
       utility_images:
-        clonerefs: "us-central1-docker.pkg.dev/gob-prow/prow-images/clonerefs:v20261230-1ed2727da"
-        initupload: "us-central1-docker.pkg.dev/gob-prow/prow-images/initupload:v20261230-1ed2727da"
-        entrypoint: "us-central1-docker.pkg.dev/gob-prow/prow-images/entrypoint:v20261230-1ed2727da"
-        sidecar: "us-central1-docker.pkg.dev/gob-prow/prow-images/sidecar:v20261230-1ed2727da"
+        clonerefs: "us-central1-docker.pkg.dev/gob-prow/prow-images/clonerefs:v20261231-fade424cd"
+        initupload: "us-central1-docker.pkg.dev/gob-prow/prow-images/initupload:v20261231-fade424cd"
+        entrypoint: "us-central1-docker.pkg.dev/gob-prow/prow-images/entrypoint:v20261231-fade424cd"
+        sidecar: "us-central1-docker.pkg.dev/gob-prow/prow-images/sidecar:v20261231-fade424cd"
       gcs_configuration:
         bucket: "oss-prow"
         path_strategy: "explicit"
