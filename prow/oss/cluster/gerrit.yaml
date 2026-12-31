@@ -7,7 +7,11 @@ metadata:
   labels:
     app: gerrit
 spec:
-  replicas: 1
+  # oss-prow has no Gerrit repos configured (gerrit: block has no
+  # org_repos_config); the adapter has crash-looped on a nil-pointer panic in
+  # GerritOrgRepoConfigs.AllRepos since 2026-12-01. Keep the deployment at 0
+  # replicas until Gerrit is actually onboarded here.
+  replicas: 0
   selector:
     matchLabels:
       app: gerrit
