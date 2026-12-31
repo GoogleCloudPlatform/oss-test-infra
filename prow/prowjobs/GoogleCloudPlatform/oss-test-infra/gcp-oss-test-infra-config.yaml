@@ -40,7 +40,7 @@ postsubmits:
     spec:
       serviceAccountName: testgrid-config-updater
       containers:
-      - image: gcr.io/k8s-staging-test-infra/configurator:v20261016-5ec6cc834c
+      - image: gcr.io/k8s-staging-test-infra/configurator:v20261212-5973d7b805
         command:
         - configurator
         args:
