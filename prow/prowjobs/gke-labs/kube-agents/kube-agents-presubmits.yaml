@@ -53,6 +53,7 @@ presubmits:
           export REQUIRE_CACHE="true"
           export EVAL_MODE_NEXT="1"
           export EVAL_BASELINE_STORE="gs://kube-agents-evals-bench/evidence"
+          export EVAL_CASE_RATE_ARMED="1"
           export EVAL_REPLAY_PRESUBMIT="true"
           export EVAL_REPLAY_PROXY_FROM_BASE="true"
           MODEL_PROVIDER="$(tr -d '[:space:]' < /etc/eval-model/gate.provider)"
