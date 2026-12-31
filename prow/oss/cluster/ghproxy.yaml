@@ -31,7 +31,7 @@ spec:
     spec:
       containers:
       - name: ghproxy
-        image: us-central1-docker.pkg.dev/gob-prow/prow-images/ghproxy:v20261230-1ed2727da
+        image: us-central1-docker.pkg.dev/gob-prow/prow-images/ghproxy:v20261231-fade424cd
         args:
         - --cache-dir=/cache
         - --cache-sizeGB=49

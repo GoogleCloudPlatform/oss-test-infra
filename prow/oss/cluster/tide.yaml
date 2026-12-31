@@ -19,7 +19,7 @@ spec:
       serviceAccountName: tide
       containers:
       - name: tide
-        image: us-central1-docker.pkg.dev/gob-prow/prow-images/tide:v20261230-1ed2727da
+        image: us-central1-docker.pkg.dev/gob-prow/prow-images/tide:v20261231-fade424cd
         args:
         - --config-path=/etc/config/config.yaml
         - --job-config-path=/etc/job-config

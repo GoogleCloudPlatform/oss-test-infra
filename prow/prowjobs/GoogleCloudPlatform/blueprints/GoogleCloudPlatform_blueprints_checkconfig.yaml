@@ -10,7 +10,7 @@ presubmits:
       base_ref: master
     spec:
       containers:
-      - image: us-central1-docker.pkg.dev/gob-prow/prow-images/checkconfig:v20261230-1ed2727da
+      - image: us-central1-docker.pkg.dev/gob-prow/prow-images/checkconfig:v20261231-fade424cd
         command:
         - checkconfig
         args:

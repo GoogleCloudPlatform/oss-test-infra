@@ -69,6 +69,6 @@ spec:
       serviceAccountName: grandmatriarch
       containers:
       - name: bakery
-        image: us-central1-docker.pkg.dev/gob-prow/prow-images/grandmatriarch:v20261230-1ed2727da
+        image: us-central1-docker.pkg.dev/gob-prow/prow-images/grandmatriarch:v20261231-fade424cd
         args:
         - http-cookiefile

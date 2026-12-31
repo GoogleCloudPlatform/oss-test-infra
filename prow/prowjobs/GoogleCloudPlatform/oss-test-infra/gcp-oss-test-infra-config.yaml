@@ -93,7 +93,7 @@ periodics:
     testgrid-num-failures-to-alert: '3'
   spec:
     containers:
-    - image: us-central1-docker.pkg.dev/gob-prow/prow-images/generic-autobumper:v20261230-1ed2727da
+    - image: us-central1-docker.pkg.dev/gob-prow/prow-images/generic-autobumper:v20261231-fade424cd
       command:
       - generic-autobumper
       args:
@@ -127,7 +127,7 @@ periodics:
     testgrid-num-failures-to-alert: '3'
   spec:
     containers:
-    - image: us-central1-docker.pkg.dev/gob-prow/prow-images/generic-autobumper:v20261230-1ed2727da
+    - image: us-central1-docker.pkg.dev/gob-prow/prow-images/generic-autobumper:v20261231-fade424cd
       command:
       - generic-autobumper
       args:
